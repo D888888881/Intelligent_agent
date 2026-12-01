@@ -316,6 +316,10 @@ def _marketing_text_pool(plan: dict, analysis: dict, usps_cn: list[str]) -> list
     elif locale.startswith("de"):
         keys = ["german_headlines", "german_callouts", "key_selling_points_de", *keys]
     customer_claims, customer_needs = _customer_claims(analysis, usps_cn)
+    if locale.startswith("pt"):
+        from generation.services.listing_copy_language import localize_on_image_line
+
+        customer_claims = [localize_on_image_line(c, plan) for c in customer_claims]
     if customer_needs:
         existing = _text_list(analysis.get("spanish_customer_needs"))
         analysis["spanish_customer_needs"] = customer_needs + existing
@@ -332,10 +336,18 @@ def _marketing_text_pool(plan: dict, analysis: dict, usps_cn: list[str]) -> list
         piece = piece.strip()
         if 3 <= len(piece) <= 42:
             pool.append(piece)
-    from generation.services.product_listing_narrative import default_spanish_usps_for_zone
+    from generation.services.product_listing_narrative import (
+        default_portuguese_usps_for_zone,
+        default_spanish_usps_for_zone,
+    )
 
     zone = (analysis.get("application_zone") or "generic").strip()
-    pool.extend(_rotate(default_spanish_usps_for_zone(zone), _product_seed(analysis)))
+    zone_usps = (
+        default_portuguese_usps_for_zone(zone)
+        if locale.startswith("pt")
+        else default_spanish_usps_for_zone(zone)
+    )
+    pool.extend(_rotate(zone_usps, _product_seed(analysis)))
     specific: list[str] = []
     generic: list[str] = []
     seen: set[str] = set()
@@ -1309,5 +1321,48 @@ def apply_listing_usp_distribution(plan: dict) -> dict:
             shot["on_image_text_required_en"] = shot["on_image_text_non_negotiable_en"]
 
     enforce_unique_selling_copy(plan, es_pool, fill_gaps=True)
+    _localize_shot_copy(plan)
     plan["shots"] = plan.get("shots") or []
     return plan
+
+
+def _localize_shot_copy(plan: dict) -> None:
+    from generation.services.listing_copy_language import (
+        adapt_listing_instruction,
+        is_portuguese_listing,
+        localize_on_image_line,
+    )
+
+    if not is_portuguese_listing(plan):
+        return
+    for shot in plan.get("shots") or []:
+        for field in (
+            "headline_es",
+            "subhead_es",
+            "prompt_es",
+            "key_message_es",
+            "assigned_primary_message_es",
+        ):
+            if shot.get(field):
+                shot[field] = localize_on_image_line(str(shot[field]), plan)
+        bullets = shot.get("icon_bullets_es")
+        if isinstance(bullets, list):
+            shot["icon_bullets_es"] = [localize_on_image_line(str(b), plan) for b in bullets]
+        elif isinstance(bullets, str) and bullets.strip():
+            shot["icon_bullets_es"] = localize_on_image_line(bullets, plan)
+        for field in (
+            "prompt_en",
+            "on_image_text_layout_en",
+            "on_image_text_non_negotiable_en",
+            "on_image_text_required_en",
+            "frame6_benefit_lock_en",
+            "tk_frame_role_preamble_en",
+            "tk_frame_role_supremacy_en",
+        ):
+            if shot.get(field):
+                shot[field] = adapt_listing_instruction(str(shot[field]), plan)
+    if plan.get("frame5_flex_summary_en"):
+        plan["frame5_flex_summary_en"] = adapt_listing_instruction(
+            str(plan["frame5_flex_summary_en"]),
+            plan,
+        )

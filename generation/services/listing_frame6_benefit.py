@@ -136,6 +136,20 @@ def apply_tk_frame6_benefit(plan: dict) -> dict:
                 shot["headline_es"] = benefit_es[:48]
         elif not hl:
             shot["headline_es"] = benefit_es[:48]
+        from generation.services.listing_copy_language import (
+            adapt_listing_instruction,
+            is_portuguese_listing,
+            localize_on_image_line,
+        )
+
+        if is_portuguese_listing(plan):
+            if shot.get("frame6_benefit_lock_en"):
+                shot["frame6_benefit_lock_en"] = adapt_listing_instruction(
+                    str(shot["frame6_benefit_lock_en"]),
+                    plan,
+                )
+            if shot.get("headline_es"):
+                shot["headline_es"] = localize_on_image_line(str(shot["headline_es"]), plan)
         if not (shot.get("assigned_primary_message_es") or "").strip():
             shot["assigned_primary_message_es"] = shot["headline_es"]
         from generation.services.listing_tk_frame_role import MEDIUM_RICH_LAYOUT_EN

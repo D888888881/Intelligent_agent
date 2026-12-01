@@ -23,7 +23,15 @@ CHAT_MODELS = [
 ]
 
 VISION_MODELS = [
-    {"id": "gpt-4.1", "label": "GPT-4.1（识图默认）"},
+    {"id": "gpt-6.2-sol", "label": "GPT 6.2 Sol"},
+    {"id": "gpt-6.2-astra", "label": "GPT 6.2 Astra"},
+    {"id": "gpt-6.1-sol", "label": "GPT 6.1 Sol"},
+    {"id": "gpt-6.1-terra", "label": "GPT 6.1 Terra"},
+    {"id": "gpt-6-luna", "label": "GPT 6 Luna"},
+    {"id": "gpt-5.6-luna", "label": "GPT 5.6 Luna"},
+    {"id": "gpt-5.6-terra", "label": "GPT 5.6 Terra"},
+    {"id": "gpt-5.6", "label": "GPT 5.6"},
+    {"id": "gpt-4.1", "label": "GPT-4.1"},
     {"id": "gpt-4o", "label": "GPT-4o"},
     {"id": "gpt-4o-mini", "label": "GPT-4o Mini"},
 ]

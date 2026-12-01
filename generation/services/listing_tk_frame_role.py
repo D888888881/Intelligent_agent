@@ -105,4 +105,15 @@ def apply_tk_frame_role_preambles(plan: dict) -> dict:
         "TK NINE-FRAME CONTRACT — Generate each index ONLY per its matrix role; "
         "do not swap frame duties; conflicting instructions yield to tk_frame_role_preamble on that index."
     )
+    from generation.services.listing_copy_language import adapt_listing_instruction, is_portuguese_listing
+
+    if is_portuguese_listing(plan):
+        for shot in plan.get("shots") or []:
+            for field in (
+                "tk_frame_role_preamble_en",
+                "tk_frame_role_supremacy_en",
+                "on_image_text_layout_en",
+            ):
+                if shot.get(field):
+                    shot[field] = adapt_listing_instruction(str(shot[field]), plan)
     return plan

@@ -149,6 +149,121 @@ def default_spanish_usps_for_zone(zone: str) -> list[str]:
     )
 
 
+def default_portuguese_usps_for_zone(zone: str) -> list[str]:
+    """巴西站图上文案。与西语卖点同一卖点，写成巴西葡萄牙语。"""
+    pools = {
+        "hair": [
+            "Cabelo macio",
+            "Brilho saudável",
+            "Penteado fluido",
+            "Sem frizz",
+            "Hidratação de verdade",
+            "Pontas cuidadas",
+            "Menos quebra",
+            "Raiz leve",
+            "Controle do frizz",
+            "Maciez",
+            "Definição",
+            "Nutrição capilar",
+        ],
+        "oral": [
+            "Sorriso branco",
+            "Hálito fresco",
+            "Dentes brilhantes",
+            "Gengivas cuidadas",
+            "Fórmula suave",
+            "Limpeza profunda",
+            "Sensação fresca",
+            "Menos placa",
+            "Boca limpa",
+            "Proteção diária",
+        ],
+        "skin_face": [
+            "Pele luminosa",
+            "Hidratação",
+            "Textura uniforme",
+            "Glow natural",
+            "Poros menos visíveis",
+            "Pele confortável",
+            "Absorção leve",
+            "Tom uniforme",
+            "Sensação fresca",
+            "Barreira cuidada",
+        ],
+        "nail_fungus": [
+            "Unha com melhor aspecto",
+            "Menos aspecto amarelado",
+            "Cuidado na unha",
+            "Unha com aspecto mais limpo",
+            "Para a unha manchada",
+            "A unha parece mais clara",
+            "Aspecto de unha cuidada",
+            "Dá para mostrar a unha",
+        ],
+        "body_hand": [
+            "Pele macia",
+            "Hidratação diária",
+            "Absorção rápida",
+            "Toque seco",
+            "Mãos cuidadas",
+            "Elasticidade",
+            "Pele nutrida",
+            "Sem resíduo oleoso",
+        ],
+        "body_bath": [
+            "Espuma rica",
+            "Pele macia",
+            "Frescor diário",
+            "Aroma duradouro",
+            "Limpeza da pele",
+            "Sensação leve",
+            "Pele confortável",
+            "Banho fresco",
+            "Aroma limpo",
+            "Enxágue fácil",
+        ],
+        "body_deo": [
+            "Axila fresca o dia todo",
+            "Proteção embaixo da axila",
+            "Fresco ao se vestir",
+            "Confiança para sair",
+            "Sem marcas na roupa",
+            "Proteção contra odor",
+        ],
+        "home_clean": [
+            "Manchas fora",
+            "Brilho do piso",
+            "Cheiro fresco",
+            "Superfície pronta",
+            "Ação rápida",
+            "Sem resíduos",
+            "Gordura fora",
+            "Vidro claro",
+            "Juntas limpas",
+            "Espuma ativa",
+            "Um só passo",
+            "Aroma limpo",
+        ],
+    }
+    return pools.get(
+        zone,
+        [
+            "Fórmula estável",
+            "Textura clara",
+            "Embalagem firme",
+            "Dose certa",
+            "Acabado uniforme",
+            "Aplicação limpa",
+            "Efeito concreto",
+            "Apresentação clara",
+            "Toque leve",
+            "Aroma próprio",
+            "Pronto na hora",
+            "Detalhe de perto",
+        ],
+    )
+
+
 def default_pain_phrases_en_for_zone(zone: str) -> list[str]:
     from generation.services.product_usage_semantics import ZONE_PROFILES
 

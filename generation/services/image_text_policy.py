@@ -48,8 +48,12 @@ def on_image_text_mandate_for_plan(plan: dict) -> str:
     custom = _coerce_str(plan.get("on_image_text_mandate_en"))
     if custom:
         return custom
-    locale = (plan.get("locale") or "").strip().lower()
-    if locale in ("es-mx", "es_mx", "es-mx-listing"):
+    locale = (plan.get("locale") or "").strip().lower().replace("_", "-")
+    if locale.startswith("pt"):
+        from generation.services.marketplace_profiles import ON_IMAGE_TEXT_MANDATE_PT_BR
+
+        return ON_IMAGE_TEXT_MANDATE_PT_BR
+    if locale in ("es-mx", "es-mx-listing"):
         return ON_IMAGE_TEXT_MANDATE_ES_MX
     from generation.services.listing_bundle import is_listing_ecommerce_plan
 

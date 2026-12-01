@@ -51,7 +51,11 @@ def _core_function_prefix(plan: dict, shot: dict) -> str:
         return f"{line} No selling-point text on this image."
     headline = (shot.get("headline_es") or "").strip()
     if headline and not _placeholder_on_image(headline) and not _generic_selling_line(headline):
-        return f"{line} THIS FRAME SELLING POINT — «{headline[:56]}» only."
+        from generation.services.listing_copy_language import localize_on_image_line, on_image_language_label
+
+        headline = localize_on_image_line(headline, plan)[:56]
+        lang = on_image_language_label(plan)
+        return f"{line} THIS FRAME SELLING POINT in {lang} — «{headline}» only."
     return line
 
 
@@ -560,12 +564,15 @@ def _frame6_contact_prompt(shot: dict, plan: dict) -> str:
     analysis = dict(plan.get("product_analysis") or {})
     user = (plan.get("user_prompt") or plan.get("subject_lock") or "")[:800]
     zone = reconcile_application_zone(analysis, user)
-    headline = (shot.get("headline_es") or "").strip()[:56]
+    from generation.services.listing_copy_language import is_portuguese_listing, localize_on_image_line
+
+    headline = localize_on_image_line((shot.get("headline_es") or "").strip(), plan)[:56]
     if zone == "body_deo":
         if not headline or not any(
-            w in headline.lower() for w in ("axila", "odor", "fresh", "fresco", "protección", "protection")
+            w in headline.lower()
+            for w in ("axila", "odor", "fresh", "fresco", "protección", "proteção", "protection")
         ):
-            headline = "Odor protection all day"
+            headline = "Proteção contra odor o dia todo" if is_portuguese_listing(plan) else "Odor protection all day"
         card = (
             "ONE photo of this deodorant on the underarm only. "
             "Raised arm. The product touches the underarm. "
@@ -619,7 +626,7 @@ def _frame6_contact_prompt(shot: dict, plan: dict) -> str:
             )
         else:
             if not headline:
-                headline = "Cuidado en el rostro"
+                headline = "Cuidado no rosto" if is_portuguese_listing(plan) else "Cuidado en el rostro"
             card = (
                 "ONE photo of this skincare product on the face. "
                 "The product touches facial skin. "
@@ -899,6 +906,7 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
     is_amazon = tpl == "amazon_listing_7"
 
     role = (shot.get("role") or "").strip()
+    lang = (plan.get("on_image_language") or "Spanish (Mexico)").strip()
     if role == "white_bg_catalog":
         if is_amazon and shot_idx == 1:
             parts.append(
@@ -917,7 +925,6 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
         impact = (shot.get("hero_visual_impact_lock") or "").strip()
         if impact:
             parts.append(impact)
-        lang = (plan.get("on_image_language") or "English").strip()
         if is_amazon and shot_idx == 2:
             parts.append(
                 f"Frame type: Amazon core value hero — scroll-stopping impact with bold {lang} headline zone; "
@@ -926,7 +933,7 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
         else:
             parts.append(
                 "Frame type: INDEX 1 hero — maximum scroll-stopping visual impact (contrast, depth, lighting, "
-                "color accent) plus Spanish headline zone; NOT a plain catalog packshot."
+                f"color accent) plus {lang} headline zone; NOT a plain catalog packshot."
             )
     elif role == "usp_primary":
         if (
@@ -977,7 +984,7 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
                 "no competitor trademarks or real rival brand packaging."
             ),
             "specs_features": (
-                "Frame type: specs & attributes — size, capacity, color, dimensions with minimal Spanish labels; "
+                f"Frame type: specs & attributes — size, capacity, color, dimensions with minimal {lang} labels; "
                 "single 1:1 photo, not index-2 white duplicate."
             ),
             "kit_contents": (
@@ -988,7 +995,7 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
                 "Frame type: one in-use moment matching the product; no numbered step chart, no Step 1 / Step 2 text."
             ),
             "core_functions": (
-                "Frame type: core function highlights — 3–4 feature cues with minimal Spanish callouts."
+                f"Frame type: core function highlights — 3–4 feature cues with minimal {lang} callouts."
             ),
             "ingredient_composition": (
                 "Frame type: full-frame ingredient composition — actives and textures only; NO product unit."
@@ -1029,13 +1036,13 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
             ben = (shot.get("frame6_benefit_lock_en") or "").strip()
             parts.append(
                 "Frame type: TK INDEX 6 — usage benefit: what the user gains after using the product; "
-                "model allowed; mandatory Spanish benefit headline on image; NOT frame-4 before/after split."
+                f"model allowed; mandatory {lang} benefit headline on image; NOT frame-4 before/after split."
             )
             if ben:
                 parts.append(ben)
         else:
             parts.append(
-                "Frame type: usage benefit — payoff after use with mandatory Spanish headline; model allowed."
+                f"Frame type: usage benefit — payoff after use with mandatory {lang} headline; model allowed."
             )
     elif role == "ease_objection":
         demo = (shot.get("feature_demo_lock_en") or "").strip()
@@ -1081,7 +1088,7 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
                 "Frame type: conversion close — worth-buying confidence; smart purchase decision staging."
             ),
             "benefit_summary": (
-                "Frame type: conversion close — benefit summary slide with 3–4 unique Spanish bullets + visible product."
+                f"Frame type: conversion close — benefit summary slide with 3–4 unique {lang} bullets + visible product."
             ),
             "lifestyle_aspiration": (
                 "Frame type: conversion close — aspirational lifestyle payoff; environment sells the dream."
@@ -1391,14 +1398,26 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
     )
 
     if not skip_marketing_text:
-        headline_es = (shot.get("headline_es") or "").strip()
-        subhead_es = (shot.get("subhead_es") or "").strip()
+        from generation.services.listing_copy_language import (
+            is_portuguese_listing,
+            localize_on_image_line,
+            on_image_language_label,
+        )
+
+        lang = on_image_language_label(plan)
+        headline_es = localize_on_image_line((shot.get("headline_es") or "").strip(), plan)
+        subhead_es = localize_on_image_line((shot.get("subhead_es") or "").strip(), plan)
         icon_bullets = shot.get("icon_bullets_es") or []
         if isinstance(icon_bullets, str):
             icon_bullets = [s.strip() for s in icon_bullets.split("|") if s.strip()]
+        icon_bullets = [localize_on_image_line(str(b), plan) for b in icon_bullets]
+        if is_portuguese_listing(plan):
+            parts.append(
+                "ON-IMAGE LANGUAGE — every marketing line is Brazilian Portuguese (português do Brasil)."
+            )
         if headline_es and not _placeholder_on_image(headline_es) and not _generic_selling_line(headline_es):
             parts.append(
-                "Designed Spanish title for THIS frame only. Render THIS set's TITLE TREATMENT exactly: "
+                f"Designed {lang} title for THIS frame only. Render THIS set's TITLE TREATMENT exactly: "
                 "color block when that treatment is named, thin line only when that treatment is named. "
                 f"Bold headline: {headline_es}."
             )
@@ -1423,17 +1442,30 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
             "with several related props. Keep every surface and prop in the set theme color. "
             "No wide empty margin and no tiny corner label. Do not recolor this one image."
         )
-        prompt_es = _safe_text(shot.get("prompt_es") or shot.get("key_message_es"))
+        prompt_es = localize_on_image_line(
+            _safe_text(shot.get("prompt_es") or shot.get("key_message_es")),
+            plan,
+        )
         if _placeholder_on_image(prompt_es):
             prompt_es = ""
         if prompt_es and not headline_es:
-            parts.append(f"On-image marketing text in Spanish (Español México): {prompt_es}")
+            parts.append(f"On-image marketing text in {lang}: {prompt_es}")
         elif not headline_es and not prompt_es:
-            fallback_es = (shot.get("assigned_primary_message_es") or "").strip()
+            fallback_es = localize_on_image_line(
+                (shot.get("assigned_primary_message_es") or "").strip(),
+                plan,
+            )
             if fallback_es and not _placeholder_on_image(fallback_es):
                 parts.append(
-                    f"MANDATORY render on-image Spanish text (Español México): «{fallback_es}» — "
+                    f"MANDATORY render on-image {lang} text: «{fallback_es}» — "
                     "large, high-contrast, readable at mobile size."
+                )
+            elif is_portuguese_listing(plan):
+                parts.append(
+                    "ON-IMAGE PORTUGUESE — Read the words printed on THIS product in the reference photo. "
+                    "Write one Brazilian Portuguese headline for the benefit the buyer actually wants, "
+                    "a two-line reason under it, and three short proof lines about that same benefit. "
+                    "Use only words a shopper in Brazil would understand. Do not invent a numbered code as the title."
                 )
             else:
                 parts.append(
@@ -1528,7 +1560,10 @@ def build_moderation_fallback_prompt(shot: dict, plan: dict, *, with_reference: 
         (shot.get("prompt_en") or "")[:600],
     ]
     if es:
-        parts.append(f"Spanish text on image: {es}")
+        from generation.services.listing_copy_language import localize_on_image_line, on_image_language_label
+
+        es = localize_on_image_line(es, plan)
+        parts.append(f"{on_image_language_label(plan)} text on image: {es}")
     parts.append("Avoid: collage, duplicate angle, policy unsafe content.")
     return " ".join(p for p in parts if p)
 
