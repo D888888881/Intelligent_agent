@@ -110,6 +110,37 @@ def _fold(text: str) -> str:
     return re.sub(r"\s+", " ", raw.lower()).strip()
 
 
+_SPANISH_LEFTOVER = re.compile(
+    r"\b("
+    r"piel|cabello|cabellos|brillo|manos|ducha|enjuague|aliento|sonrisa|"
+    r"rostro|rutina|verdad|esfuerzo|acabado|cerca|unas|del|los|las|"
+    r"queda|deja|manejable|apelmazar|toalla|cepillo|el|la|sin|con|tu"
+    r")\b",
+)
+
+
+def looks_like_spanish(text: str) -> bool:
+    folded = _fold(text)
+    if not folded:
+        return False
+    return bool(_SPANISH_LEFTOVER.search(folded))
+
+
+_INTRO_PT = (
+    "{c}. O benefício aparece no uso de todos os dias.",
+    "{c}. Dá para ver o resultado na rotina.",
+    "{c}. Feito para quem quer esse cuidado de verdade.",
+    "{c}. O efeito fica claro depois de usar.",
+)
+
+
+def portuguese_intro(claim: str, index: int = 0) -> str:
+    c = (claim or "").strip().rstrip(".")
+    if not c:
+        return "Feito para o uso de todos os dias."
+    return _INTRO_PT[index % len(_INTRO_PT)].format(c=c)[:120]
+
+
 def localize_on_image_line(text: str, plan: dict | None) -> str:
     """巴西站把西语卖点改写成巴西葡萄牙语。墨西哥站保持原文。"""
     raw = (text or "").strip()

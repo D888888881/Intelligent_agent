@@ -47,6 +47,11 @@ TEXT_REQUIRED_NEGATIVE = (
     "silent art-only listing slide with no readable callouts"
 )
 
+TEXT_REQUIRED_NEGATIVE_PT = (
+    "missing on-image Portuguese text, blank marketing frame with no typography, "
+    "silent art-only listing slide with no readable callouts"
+)
+
 USP_DIVERSITY_LOCK_EN = (
     "USP DIVERSITY — Each frame owns ONE distinct selling point taken from this product. "
     "Never repeat Calidad premium, Fácil de usar, Resultado visible, Vale la pena, "
@@ -545,6 +550,193 @@ _HEADLINE_TAILS = (
     "con buen acabado",
 )
 
+_EXTRA_PROOFS_PT = (
+    "Dá para ver ao usar",
+    "Fica no acabamento",
+    "Detalhe de perto",
+    "Na rotina diária",
+    "Textura que acompanha",
+    "Resultado que permanece",
+    "Pronto para o dia",
+    "Cuidado visível",
+    "Toque agradável",
+    "Acabamento uniforme",
+    "Uso de verdade",
+    "Sente na hora",
+    "Aspecto mais limpo",
+    "Melhor de perto",
+    "Para todos os dias",
+    "Sem complicar",
+    "Efeito na mão",
+    "Qualidade que se vê",
+    "Bem-estar na hora",
+    "Acabamento que acompanha",
+    "Rotina mais simples",
+    "Detalhe que fica",
+    "Uso confortável",
+    "Entende na hora",
+)
+
+_SUPPORT_BY_ZONE_PT = {
+    "hair": [
+        "Luz no cabelo",
+        "Pente que desliza",
+        "Toque sedoso",
+        "Sem ressecar",
+        "Acabamento polido",
+        "Mais fácil de pentear",
+        "Raiz com corpo",
+        "Pontas com vida",
+        "Brilho de salão",
+        "Sem pesar",
+        "Cabelo disciplinado",
+        "Macio ao passar",
+        "Definido sem rigidez",
+        "Cheiro limpo",
+        "Pronto para sair",
+        "Brilho ao mover",
+        "Cabelo com corpo",
+        "Sedoso de verdade",
+        "Pontas seladas",
+        "Sem eletricidade",
+        "Movimento com brilho",
+        "Cabelo que cai bem",
+        "Toque depois da lavagem",
+    ],
+    "oral": [
+        "Sorriso mais limpo",
+        "Frescor que dura",
+        "Escovação confortável",
+        "Boca com frescor",
+        "Esmalte cuidado",
+        "Hálito de perto",
+        "Limpeza suave",
+        "Brilho ao sorrir",
+        "Boca fresca ao falar",
+        "Escova que desliza",
+        "Sensação de limpo",
+        "Sorriso de perto",
+        "Hálito mais neutro",
+        "Cuidado ao escovar",
+    ],
+    "skin_face": [
+        "Pele com luz",
+        "Toque confortável",
+        "Absorve bem",
+        "Aspecto descansado",
+        "Hidrata sem oleosidade",
+        "Tom mais uniforme",
+        "Sensação leve",
+        "Pele com vida",
+        "Rosto mais descansado",
+        "Toque que absorve",
+        "Pele macia ao toque",
+        "Luz no rosto",
+        "Acabamento sem brilho oleoso",
+        "Cuidado de manhã",
+    ],
+    "body_hand": [
+        "Pele nutrida",
+        "Toque confortável",
+        "Absorve rápido",
+        "Mãos macias",
+        "Sem filme oleoso",
+        "Cuidado na hora",
+        "Mãos prontas na hora",
+        "Pele que não repuxa",
+        "Toque seco e macio",
+        "Cuidado entre tarefas",
+        "Acabamento confortável",
+        "Pele flexível",
+    ],
+    "body_bath": [
+        "Espuma que limpa",
+        "Pele fresca",
+        "Aroma no banho",
+        "Enxágue limpo",
+        "Pele confortável",
+        "Sensação leve",
+        "Pele limpa ao sair",
+        "Banho que refresca",
+        "Aroma que fica",
+        "Toalha e pele macia",
+        "Enxágue sem véu",
+        "Corpo mais leve",
+    ],
+    "home_clean": [
+        "Brilho na superfície",
+        "Gordura que sai",
+        "Cheiro de limpo",
+        "Sem véu",
+        "Ação em minutos",
+        "Deixa a área pronta",
+        "Espuma que trabalha",
+        "Acabamento claro",
+        "Superfície sem marcas",
+        "Cozinha que brilha",
+        "Limpeza que se vê",
+        "Área pronta na hora",
+        "Toque sem resíduo",
+        "Brilho sem esforço",
+    ],
+    "nail_fungus": [
+        "Menos mancha à vista",
+        "Unha menos opaca",
+        "Borda mais alinhada",
+        "Tom mais uniforme",
+        "Parece mais cuidada",
+        "Menos tom amarelado",
+        "Cuidado visível na unha",
+        "Para mostrar as unhas",
+        "A mancha aparece menos",
+        "Aspecto mais fresco",
+        "A borda fica melhor",
+        "Rotina direta na unha",
+        "Dá para notar na unha",
+        "Deixa de parecer descuidada",
+        "Tom mais claro à vista",
+        "Cuidado do dia na unha",
+        "Aspecto mais limpo ao olhar",
+        "Sem esconder os dedos",
+        "Unha mais apresentável",
+        "Menos aspecto descuidado",
+        "Cuidado constante da unha",
+        "A mancha perde presença",
+        "Unha com aspecto mais fresco",
+        "Dá para mostrar a unha",
+    ],
+    "body_deo": [
+        "Axila fresca",
+        "Proteção do dia",
+        "Toque que seca",
+        "Sem resíduo branco",
+        "Fresco ao se vestir",
+        "Axila confortável",
+        "Aplicação precisa",
+        "Confiança para sair",
+        "Odor sob controle",
+        "Pronto em segundos",
+    ],
+    "generic": [
+        "Dá para ver no acabamento",
+        "Textura que se sente",
+        "Detalhe que importa",
+        "Acabamento alinhado",
+        "Para o uso real",
+        "Dá para notar de perto",
+        "Fica uniforme",
+        "Cuidado concreto",
+        "Pronto ao usar",
+        "Efeito na rotina",
+        "Detalhe da embalagem",
+        "Uso fácil de entender",
+        "Acabamento de primeira",
+        "Cuidado do material",
+        "Apresentação clara",
+        "Benefício na mão",
+    ],
+}
+
 _SUPPORT_BY_ZONE = {
     "hair": [
         "Luz en el cabello",
@@ -803,9 +995,16 @@ def _fuller_headline(claim: str, used: set[str], index: int = 0, nonce: int = 0)
     return text[:56]
 
 
-def _support_lines(zone: str, claims: list[str], used: set[str], seed: int = 0) -> list[str]:
+def _support_lines(
+    zone: str,
+    claims: list[str],
+    used: set[str],
+    seed: int = 0,
+    banks: dict | None = None,
+) -> list[str]:
+    table = banks or _SUPPORT_BY_ZONE
     bank = list(claims)
-    bank.extend(_rotate(list(_SUPPORT_BY_ZONE.get(zone) or _SUPPORT_BY_ZONE["generic"]), seed))
+    bank.extend(_rotate(list(table.get(zone) or table["generic"]), seed))
     out: list[str] = []
     seen: set[str] = set()
     for item in bank:
@@ -945,8 +1144,15 @@ def enforce_unique_selling_copy(plan: dict, pool: list[str] | None = None, *, fi
         shot["assigned_primary_message_es"] = shot["headline_es"]
 
     zone = (analysis.get("application_zone") or "generic").strip()
-    supports = _support_lines(zone, claims, used, nonce)
-    extras = [] if (analysis.get("application_zone") or "") == "nail_fungus" else _rotate(list(_EXTRA_PROOFS), nonce)
+    from generation.services.listing_copy_language import is_portuguese_listing, portuguese_intro
+
+    portuguese = is_portuguese_listing(plan)
+    if portuguese:
+        supports = _support_lines(zone, [], used, nonce, banks=_SUPPORT_BY_ZONE_PT)
+        extras = _rotate(list(_EXTRA_PROOFS_PT), nonce)
+    else:
+        supports = _support_lines(zone, claims, used, nonce)
+        extras = [] if zone == "nail_fungus" else _rotate(list(_EXTRA_PROOFS), nonce)
     needs = _rotate(_need_lines(analysis), nonce)
     spanish = _uses_spanish_copy(plan)
     for shot in shots:
@@ -967,7 +1173,10 @@ def enforce_unique_selling_copy(plan: dict, pool: list[str] | None = None, *, fi
         except (TypeError, ValueError):
             index = 0
         h = _fuller_headline(raw, used, index, nonce)
-        sub = _intro_sentence(raw, used, index, seed=nonce + index, needs=needs) if spanish else ""
+        if portuguese:
+            sub = portuguese_intro(h or raw, index)
+        else:
+            sub = _intro_sentence(raw, used, index, seed=nonce + index, needs=needs) if spanish else ""
         if not sub:
             sub = _take_support(supports, used)
         icons = []
@@ -1006,6 +1215,11 @@ def enforce_unique_selling_copy(plan: dict, pool: list[str] | None = None, *, fi
         shot["usp_message_lock"] = shot["on_image_text_non_negotiable_en"]
         _scrub_placeholder_copy(shot)
     mandate = _filled_panel_mandate(plan)
+    if portuguese:
+        mandate += (
+            " Every headline, two-line introduction, and proof line is Brazilian Portuguese "
+            "(português do Brasil)."
+        )
     plan["listing_usp_diversity_lock_en"] = (
         "USP DIVERSITY — Each text frame owns one benefit. "
         "Headline, two-line introduction, and three proof lines stay unique across the set "
@@ -1243,8 +1457,13 @@ def apply_listing_usp_distribution(plan: dict) -> dict:
             f"primary line «{es}» ({hint}). Image without readable Spanish text is incorrect."
         )
         extra_neg = (shot.get("negative_extra") or "").strip()
-        if TEXT_REQUIRED_NEGATIVE.split(",")[0] not in extra_neg:
-            shot["negative_extra"] = f"{extra_neg}, {TEXT_REQUIRED_NEGATIVE}".strip(", ")
+        required_neg = (
+            TEXT_REQUIRED_NEGATIVE_PT
+            if str(plan.get("locale") or "").lower().startswith("pt")
+            else TEXT_REQUIRED_NEGATIVE
+        )
+        if required_neg.split(",")[0] not in extra_neg:
+            shot["negative_extra"] = f"{extra_neg}, {required_neg}".strip(", ")
 
     plan["listing_message_roster_es"] = roster_es
     plan["listing_message_roster_en"] = roster_en
@@ -1331,6 +1550,8 @@ def _localize_shot_copy(plan: dict) -> None:
         adapt_listing_instruction,
         is_portuguese_listing,
         localize_on_image_line,
+        looks_like_spanish,
+        portuguese_intro,
     )
 
     if not is_portuguese_listing(plan):
@@ -1349,7 +1570,41 @@ def _localize_shot_copy(plan: dict) -> None:
         if isinstance(bullets, list):
             shot["icon_bullets_es"] = [localize_on_image_line(str(b), plan) for b in bullets]
         elif isinstance(bullets, str) and bullets.strip():
-            shot["icon_bullets_es"] = localize_on_image_line(bullets, plan)
+            shot["icon_bullets_es"] = [
+                localize_on_image_line(part, plan)
+                for part in bullets.split("|")
+                if part.strip()
+            ]
+        headline = (shot.get("headline_es") or "").strip()
+        subhead = (shot.get("subhead_es") or "").strip()
+        if looks_like_spanish(subhead):
+            subhead = portuguese_intro(headline, int(shot.get("index") or 0))
+            shot["subhead_es"] = subhead
+        icons = shot.get("icon_bullets_es") or []
+        if not isinstance(icons, list):
+            icons = [icons] if icons else []
+        clean_icons = [str(b).strip() for b in icons if str(b).strip() and not looks_like_spanish(str(b))]
+        if len(clean_icons) < 3:
+            zone = ((plan.get("product_analysis") or {}).get("application_zone") or "generic").strip()
+            pool = list(_SUPPORT_BY_ZONE_PT.get(zone) or _SUPPORT_BY_ZONE_PT["generic"])
+            for line in pool:
+                if line not in clean_icons and not looks_like_spanish(line):
+                    clean_icons.append(line)
+                if len(clean_icons) >= 3:
+                    break
+        shot["icon_bullets_es"] = clean_icons[:3]
+        if headline and subhead:
+            tags = " | ".join(shot["icon_bullets_es"])
+            lock = (
+                "LANGUAGE — headline, introduction, and the three smaller lines are Brazilian Portuguese. "
+                f"Bold headline, render exactly: «{headline}». "
+                f"Two-line introduction, render exactly: «{subhead}». "
+                f"Three smaller proof lines, render exactly: {tags}. "
+                "Those quoted lines are the only marketing words on this image."
+            )
+            shot["on_image_text_non_negotiable_en"] = lock
+            shot["on_image_text_required_en"] = lock
+            shot["usp_message_lock"] = lock
         for field in (
             "prompt_en",
             "on_image_text_layout_en",

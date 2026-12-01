@@ -15,6 +15,11 @@ FRAME6_NEGATIVE_EXTRA = (
     "no readable Spanish typography"
 )
 
+FRAME6_NEGATIVE_EXTRA_PT = (
+    "frame 4 before after split, antes depois layout, pure trust still-life with no benefit text, "
+    "unreadable marketing text"
+)
+
 _FRAME6_DEODORANT_EN = (
     "FRAME 6 — DEODORANT USAGE BENEFIT: raised arm, product on the UNDERARM only. "
     "Show fresh protected underarm confidence — NOT facial skincare, NOT cream on cheeks or forehead, "
@@ -174,6 +179,7 @@ def apply_tk_frame6_benefit(plan: dict) -> dict:
                 f"{extra}, face cream on cheeks, facial mist, spraying the face, skincare glow on face"
             ).strip(", ")
         else:
-            shot["negative_extra"] = f"{extra}, {FRAME6_NEGATIVE_EXTRA}".strip(", ")
+            neg = FRAME6_NEGATIVE_EXTRA_PT if is_portuguese_listing(plan) else FRAME6_NEGATIVE_EXTRA
+            shot["negative_extra"] = f"{extra}, {neg}".strip(", ")
 
     return plan

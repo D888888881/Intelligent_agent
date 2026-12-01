@@ -1401,7 +1401,9 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
         from generation.services.listing_copy_language import (
             is_portuguese_listing,
             localize_on_image_line,
+            looks_like_spanish,
             on_image_language_label,
+            portuguese_intro,
         )
 
         lang = on_image_language_label(plan)
@@ -1411,6 +1413,10 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
         if isinstance(icon_bullets, str):
             icon_bullets = [s.strip() for s in icon_bullets.split("|") if s.strip()]
         icon_bullets = [localize_on_image_line(str(b), plan) for b in icon_bullets]
+        if is_portuguese_listing(plan):
+            if looks_like_spanish(subhead_es):
+                subhead_es = portuguese_intro(headline_es, shot_idx)
+            icon_bullets = [b for b in icon_bullets if b and not looks_like_spanish(b)]
         if is_portuguese_listing(plan):
             parts.append(
                 "ON-IMAGE LANGUAGE — every marketing line is Brazilian Portuguese (português do Brasil)."
@@ -1424,19 +1430,33 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
         elif headline_es:
             headline_es = ""
         if subhead_es and not _placeholder_on_image(subhead_es) and not _generic_selling_line(subhead_es):
-            parts.append(
-                "Two-line introduction under the headline, explaining that same benefit: "
-                f"{subhead_es}"
-            )
+            if is_portuguese_listing(plan):
+                parts.append(
+                    "Two-line introduction in Brazilian Portuguese, render these words exactly: "
+                    f"«{subhead_es}»."
+                )
+            else:
+                parts.append(
+                    "Two-line introduction under the headline, explaining that same benefit: "
+                    f"{subhead_es}"
+                )
         icon_bullets = [
             b for b in icon_bullets
             if not _placeholder_on_image(str(b)) and not _generic_selling_line(str(b))
         ]
         if icon_bullets:
-            parts.append(
-                "Three proof lines under the introduction, still about that same benefit: "
-                + "; ".join(str(b) for b in icon_bullets[:3])
-            )
+            proof = "; ".join(str(b) for b in icon_bullets[:3])
+            if is_portuguese_listing(plan):
+                parts.append(
+                    "Three smaller proof lines in Brazilian Portuguese, render these words exactly: "
+                    + proof
+                    + "."
+                )
+            else:
+                parts.append(
+                    "Three proof lines under the introduction, still about that same benefit: "
+                    + proof
+                )
         parts.append(
             "SCENE — fill the rest of the frame edge to edge: foreground, the product, and a background "
             "with several related props. Keep every surface and prop in the set theme color. "
