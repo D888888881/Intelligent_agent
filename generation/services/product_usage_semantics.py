@@ -141,7 +141,7 @@ def attach_package_hints(analysis: dict, attachments) -> dict:
 
 def zone_requires_model(zone: str) -> bool:
     z = (zone or "").strip()
-    if z == "home_clean":
+    if z in ("home_clean", "handheld_tool"):
         return False
     if z == "generic":
         return True
@@ -401,6 +401,20 @@ ZONE_PROFILES: dict[str, dict] = {
         "in_use_en": "The scarf or garment is worn. Hair may be visible but is not the product.",
         "forbidden_en": "frizzy hair versus smooth hair, shampoo, hair serum, face cream",
     },
+    "handheld_tool": {
+        "label_en": "handheld tool used by a worker on a workpiece",
+        "before": "the workpiece is unfinished",
+        "after": "the same workpiece is finished",
+        "before_after_visual_en": (
+            "ONE workshop photo. A male worker's hand holds the tool on the workpiece. "
+            "Left: the piece is unfinished. Right: the same piece is finished."
+        ),
+        "frame4_split_en": "The workpiece changes. The tool shape stays the same.",
+        "usage_steps_en": ["hold the tool", "work the piece", "the piece is finished"],
+        "in_use_en": "An adult male worker in work clothes uses this tool on the workpiece.",
+        "forbidden_en": "a second product category",
+        "label_en_short": "handheld tool",
+    },
     "generic": {
         "label_en": "the object shown in the reference photos",
         "before": "the condition of the body part or surface named on the package, before use",
@@ -493,6 +507,10 @@ def _decisive_zone_from_marketing(analysis: dict) -> str | None:
 
 def reconcile_application_zone(analysis: dict, user_prompt: str = "") -> str:
     """包装 + 营销文案优先于识图 application_zone 与淋浴场景叙述。"""
+    from generation.services.tool_product_scene import is_handheld_tool
+
+    if is_handheld_tool(analysis, user_prompt):
+        return "handheld_tool"
     wearable_text = " ".join(
         [
             _marketing_truth_blob(analysis),
@@ -776,6 +794,10 @@ def build_core_function_line_en(analysis: dict, user_prompt: str = "") -> str:
             user_prompt or "",
         ]
     )
+    if zone == "handheld_tool":
+        from generation.services.tool_product_scene import tool_core_function_en
+
+        return tool_core_function_en(analysis, user_prompt)
     if zone == "skin_face" and is_facial_exfoliation(evidence):
         return (
             "CORE FUNCTION — Gentle facial exfoliation. "
@@ -1004,7 +1026,7 @@ def _pack_blob(analysis: dict) -> str:
     )
 
 
-def application_target_en(zone: str, analysis: dict) -> str:
+def application_target_en(zone: str, analysis: dict, user_prompt: str = "") -> str:
     """每张图都要看见的涂抹部位，避免喷雾喷脸、除臭膏涂脸。"""
     spray = bool(SPRAY_FORM_KW.search(_pack_blob(analysis)))
     if zone == "hair" and spray:
@@ -1049,6 +1071,10 @@ def application_target_en(zone: str, analysis: dict) -> str:
         )
     if zone == "body_hand":
         return "APPLICATION TARGET — HANDS or body skin. Not the face, not hair."
+    if zone == "handheld_tool":
+        from generation.services.tool_product_scene import tool_core_function_en
+
+        return tool_core_function_en(analysis, user_prompt)
     if zone == "home_clean":
         return "APPLICATION TARGET — the surface being cleaned (toilet, tile). No person, no face."
     return (
@@ -1092,7 +1118,7 @@ def apply_product_usage_locks(plan: dict) -> dict:
     ).strip()
     plan["listing_product_efficacy_anchor_en"] = anchor
     plan["listing_core_function_en"] = build_core_function_line_en(analysis, user)
-    target = application_target_en(zone, analysis)
+    target = application_target_en(zone, analysis, user)
     if zone == "hair" and SPRAY_FORM_KW.search(_pack_blob(analysis)):
         analysis["correct_usage_steps_en"] = [
             "aim the nozzle at dry or styled hair",

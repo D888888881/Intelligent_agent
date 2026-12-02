@@ -307,6 +307,16 @@ def _customer_claims(analysis: dict, usps: list[str]) -> tuple[list[str], list[s
 
 
 def _marketing_text_pool(plan: dict, analysis: dict, usps_cn: list[str]) -> list[str]:
+    from generation.services.tool_product_scene import is_handheld_tool, tool_headline
+
+    user = (plan.get("user_prompt") or plan.get("subject_lock") or "")[:800]
+    if is_handheld_tool(analysis, user):
+        lines = []
+        for index in range(1, 10):
+            line = tool_headline(plan, index)
+            if line and line not in lines:
+                lines.append(line)
+        return lines or ["Trabajo firme"]
     locale = (plan.get("locale") or analysis.get("locale") or "es-MX").lower()
     keys = ["spanish_headlines", "spanish_callouts", "key_selling_points_es"]
     if locale.startswith("pt"):

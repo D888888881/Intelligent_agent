@@ -52,8 +52,10 @@ def generate_image_file(
                     )
                 else:
                     full_prompt = (
-                        f"Multiple product reference images ({len(refs)}) are attached — different SKUs, "
-                        "colorways, or angles of the same listing. Follow this frame's variant instructions. "
+                        f"Multiple reference images ({len(refs)}) are attached of one listing. "
+                        "Copy the product body from the main product photo: silhouette, parts, colors, and logo. "
+                        "A spec sheet or an accessory photo does not replace that body. "
+                        "Show one unit unless this frame's instructions ask for a color lineup. "
                         + full_prompt
                     )
         try:

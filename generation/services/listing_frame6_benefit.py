@@ -101,7 +101,7 @@ def apply_tk_frame6_benefit(plan: dict) -> dict:
     if not benefit_es:
         benefit_es = "Bienestar diario"
 
-    target = application_target_en(zone, analysis)
+    target = application_target_en(zone, analysis, (plan.get("user_prompt") or "")[:800])
 
     for shot in plan.get("shots") or []:
         try:

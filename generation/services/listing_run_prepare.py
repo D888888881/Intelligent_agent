@@ -97,5 +97,8 @@ def prepare_listing_plan_for_generation(plan: dict, *, job=None) -> dict:
             attachment_count = len(variants)
     if attachment_count > 1:
         plan = apply_multi_reference_listing_rules(plan, attachment_count)
+    from generation.services.tool_product_scene import apply_tool_scene_locks
+
+    plan = apply_tool_scene_locks(plan)
     plan["listing_generation_enforced"] = True
     return plan

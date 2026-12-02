@@ -60,6 +60,8 @@ def _core_function_prefix(plan: dict, shot: dict) -> str:
 
 
 def _listing_variant_count(plan: dict) -> int:
+    if plan.get("single_sku_listing"):
+        return 1
     analysis = plan.get("product_analysis") or {}
     variants = analysis.get("product_variants") or []
     count = len(variants) if isinstance(variants, list) else 0
@@ -438,6 +440,15 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " UNCHANGED: the package shape."
             " No text on image."
         )
+    if zone == "handheld_tool":
+        return (
+            "ONE photo of the attached tool. "
+            "COMPARISON SUBJECT: the workpiece. "
+            "LEFT: the piece is unfinished. "
+            "RIGHT: the same piece is finished. "
+            "The worker's hand holds this tool on the workpiece. "
+            "No text on image."
+        )
     if zone == "home_clean":
         return (
             "ONE photo of the attached product."
@@ -483,8 +494,15 @@ def _build_frame4_isolated_prompt(shot: dict, plan: dict, *, attach_reference: b
 
     plan = apply_frame4_comparison_contract(dict(plan))
     contract = plan.get("frame4_comparison_contract") or {}
-    zone = (contract.get("zone") or "").strip() or "generic"
+    zone = (contract.get("zone") or "").strip()
     analysis = plan.get("product_analysis") or {}
+    if not zone:
+        from generation.services.product_usage_semantics import reconcile_application_zone
+
+        zone = reconcile_application_zone(
+            analysis,
+            (plan.get("user_prompt") or plan.get("subject_lock") or "")[:800],
+        ) or "generic"
     blob = " ".join(
         str(analysis.get(k) or "")
         for k in (
@@ -510,12 +528,17 @@ def _build_frame4_isolated_prompt(shot: dict, plan: dict, *, attach_reference: b
             user,
         ]
     )
-    card = _frame4_card_text(
-        zone,
-        spray=spray,
-        exfoliation=zone == "skin_face" and is_facial_exfoliation(evidence),
-        body_scrub=zone == "generic" and is_body_scrub(evidence),
-    )
+    if zone == "handheld_tool":
+        from generation.services.tool_product_scene import tool_frame4_card
+
+        card = tool_frame4_card(analysis, user)
+    else:
+        card = _frame4_card_text(
+            zone,
+            spray=spray,
+            exfoliation=zone == "skin_face" and is_facial_exfoliation(evidence),
+            body_scrub=zone == "generic" and is_body_scrub(evidence),
+        )
     shape = ""
     if attach_reference:
         shape = (
@@ -643,8 +666,15 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
         _gate_idx = int(shot.get("index") or 0)
     except (TypeError, ValueError):
         _gate_idx = 0
-    if (plan.get("plan_template") or "") == "tk_mx_ecommerce_9" and _gate_idx == 4:
-        return _build_frame4_isolated_prompt(shot, plan, attach_reference=attach_reference)
+    if _gate_idx == 4:
+        from generation.services.tool_product_scene import is_handheld_tool
+
+        _tool_user = (plan.get("user_prompt") or plan.get("subject_lock") or "")[:800]
+        if (plan.get("plan_template") or "") == "tk_mx_ecommerce_9" or is_handheld_tool(
+            plan.get("product_analysis") or {},
+            _tool_user,
+        ):
+            return _build_frame4_isolated_prompt(shot, plan, attach_reference=attach_reference)
     if (plan.get("plan_template") or "") == "tk_mx_ecommerce_9" and _gate_idx == 6:
         from generation.services.product_usage_semantics import reconcile_application_zone
 
@@ -776,6 +806,9 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
 
     variants = analysis.get("product_variants") or []
     family = (plan.get("variant_family_lock_en") or "").strip()
+    if plan.get("single_sku_listing"):
+        variants = []
+        family = ""
     if family and _listing_variant_count(plan) > 1:
         parts.append(family)
     is_showcase = bool(lineup_prompt) or (
@@ -821,6 +854,11 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
             )
 
     orient = (shot.get("orientation_lock") or "").strip()
+    if shot.get("keep_reference_geometry"):
+        parts.append(
+            "Camera distance may change. The tool body, parts, and colors stay the one reference unit."
+        )
+        orient = ""
     if orient:
         if is_white_catalog:
             parts.append(f"MANDATORY WHITE-CATALOG ORIENTATION — {orient}")

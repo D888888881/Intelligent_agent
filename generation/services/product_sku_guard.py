@@ -95,6 +95,12 @@ def sanitize_same_category_comparison(analysis: dict, noun: str) -> None:
 
 
 def build_sku_anchor_block(plan: dict, shot: dict) -> str:
+    from generation.services.tool_product_scene import is_handheld_tool, tool_identity_lock_en
+
+    analysis = plan.get("product_analysis") or {}
+    user = (plan.get("user_prompt") or plan.get("subject_lock") or "")[:800]
+    if is_handheld_tool(analysis, user):
+        return tool_identity_lock_en(analysis, user)
     analysis = plan.get("product_analysis") or {}
     noun = plan.get("product_category_anchor_en") or primary_product_noun_en(
         analysis, plan.get("user_prompt") or plan.get("subject_lock") or ""

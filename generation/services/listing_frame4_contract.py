@@ -109,6 +109,10 @@ def infer_zone_from_proven_listing_copy(plan: dict) -> str | None:
         if isinstance(bullets, list):
             chunks.extend(str(b) for b in bullets[:4])
     blob = " ".join(chunks)
+    from generation.services.tool_product_scene import is_handheld_tool
+
+    if is_handheld_tool(analysis, plan.get("user_prompt") or plan.get("subject_lock") or ""):
+        return "handheld_tool"
     if DEODORANT_KW.search(blob):
         return "body_deo"
     hair = bool(HAIR_STRONG_KW.search(blob))
