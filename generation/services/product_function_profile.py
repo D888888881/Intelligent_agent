@@ -38,6 +38,20 @@ _ICE_RE = re.compile(
     r"制冰\s*[摸模膜]具|冰格模具|冰块模具|ice\s*cube(?:\s*(?:tray|mold))?|ice\s*tray|molde\s+de\s+hielo",
     re.I,
 )
+_SOFA_RE = re.compile(
+    r"沙发|sofa|couch|sof[aá]|canap[eé]|loveseat|sectional",
+    re.I,
+)
+_SOFA_COVER_RE = re.compile(
+    r"沙发套|沙发罩|sofa\s*cover|slipcover|couch\s*cover|funda\s+(?:de\s+)?sof|"
+    r"cubre\s*sof|protector\s+de\s+sof[aá](?!\s*manchas)",
+    re.I,
+)
+_SOFA_EXCLUDE_RE = re.compile(
+    r"沙发清洁|sofa\s*cleaner|furniture\s*cleaner|stain\s*protector|"
+    r"防污|清洁剂|sofa\s*pad|沙发垫",
+    re.I,
+)
 _THIS_IS = re.compile(r"这是(?:一个|一款|一台|一只|一件)?\s*([^，。,；;]{2,30})")
 _VAGUE_NAME = re.compile(r"^(这个|那个|很好用|好用|产品|商品|东西|本品)$")
 _TRAILING_DEBRIS = re.compile(r"(的作用|作用|9\s*张|分析|帮我).*$")
@@ -57,6 +71,30 @@ _ICE_FRAME4_EN = (
     "No text on image."
 )
 _ICE_FRAME4_ZH = "同一杯饮料。左边没有冰块，右边放入这只模具做出的冰块。模具的孔型和颜色照参考图。"
+_SOFA_FRAME4_EN = (
+    "ONE photo. "
+    "COMPARISON SUBJECT: the same adult sitting. "
+    "LEFT: that person sits on a plain hard chair, body stiff, one hand on the lower back, looking uncomfortable. "
+    "RIGHT: the same person sits in this sofa from the reference, body relaxed, leaning into the backrest, looking comfortable. "
+    "The sofa shape and colors match the reference. "
+    "The plain chair is only a contrast seat. "
+    "No text on image."
+)
+_SOFA_FRAME4_ZH = (
+    "同一个人坐着。左边坐在普通硬椅上，身体僵着、手托着腰，坐得难受；"
+    "右边坐进参考图里的这只沙发，身体放松、靠进靠背，坐得很舒服。沙发造型和颜色照参考图。"
+)
+_SOFA_COVER_FRAME4_EN = (
+    "ONE photo. "
+    "COMPARISON SUBJECT: the same sofa. "
+    "LEFT: that sofa with no cover on it. "
+    "RIGHT: the same sofa fitted with this sofa cover from the reference. "
+    "The cover fabric, pattern, and colors match the reference. "
+    "No text on image."
+)
+_SOFA_COVER_FRAME4_ZH = (
+    "同一只沙发。左边没有套沙发套；右边套上参考图里的这只沙发套，面料、花色和颜色照参考图。"
+)
 _SPEC_OR_ACCESSORY = re.compile(
     r"规格|说明书|包装信息|详情页|配件|赠品|保护壳|保护套|笔帽|"
     r"spec|manual|instruction|accessory|gift|tip\s*cap",
@@ -194,11 +232,31 @@ def user_product_facts(user_prompt: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def is_sofa_cover_product(blob: str) -> bool:
+    """沙发套：对比套上前后。"""
+    text = blob or ""
+    if not text.strip() or _SOFA_EXCLUDE_RE.search(text):
+        return False
+    return bool(_SOFA_COVER_RE.search(text))
+
+
+def is_sofa_product(blob: str) -> bool:
+    """可坐的沙发。沙发套、清洁剂不走坐感对比。"""
+    text = blob or ""
+    if not text.strip() or _SOFA_EXCLUDE_RE.search(text) or _SOFA_COVER_RE.search(text):
+        return False
+    return bool(_SOFA_RE.search(text))
+
+
 def extract_named_product(user_prompt: str) -> str:
     """只保留商品名。出图指令的残句和空话不进入核心任务。"""
     facts = user_product_facts(user_prompt)
     if _ICE_RE.search(facts):
         return "饮料制冰模具" if "饮料" in facts else "制冰模具"
+    if is_sofa_cover_product(facts):
+        return "沙发套"
+    if is_sofa_product(facts):
+        return "沙发"
     match = _THIS_IS.search(facts)
     if not match:
         return ""
@@ -370,6 +428,10 @@ def build_product_function_profile(analysis: dict | None, user_prompt: str = "")
     evidence = f"{facts} {packaging}"
     named = extract_named_product(user_prompt)
     ice_named = bool(named and _ICE_RE.search(named))
+    sofa_named = bool(named and is_sofa_product(named)) or is_sofa_product(facts)
+    sofa_from_materials = is_sofa_product(f"{packaging} {title} {visual[:300]}")
+    cover_named = bool(named and is_sofa_cover_product(named)) or is_sofa_cover_product(facts)
+    cover_from_materials = is_sofa_cover_product(f"{packaging} {title} {visual[:300]}")
     grade = "B"
     zone = "generic"
     lock = False
@@ -381,7 +443,10 @@ def build_product_function_profile(analysis: dict | None, user_prompt: str = "")
     core_en_override = ""
     frame4_en = ""
     frame4_zh = ""
+    image_dir_override = ""
     ice_claims = False
+    sofa_claims = False
+    cover_claims = False
 
     if ice_named and strong_hits:
         grade = "C"
@@ -402,6 +467,50 @@ def build_product_function_profile(analysis: dict | None, user_prompt: str = "")
         frame4_zh = _ICE_FRAME4_ZH
         if _ICE_RE.search(f"{packaging} {visual} {filename}"):
             grade = "A"
+    elif cover_named and strong_hits:
+        grade = "C"
+        candidates = ["sofa_cover", strong_hits[0]]
+        other = _ZONE_QUESTION.get(strong_hits[0], strong_hits[0])
+        question = f"你写的是沙发套，资料里又像{other}。它是哪一种？"
+        frame4_en = _IN_USE_EN
+        frame4_zh = "身份未定时，只展示商品正在被使用。"
+    elif cover_named or (cover_from_materials and not strong_hits):
+        zone = "generic"
+        lock = True
+        product_named = True
+        cover_claims = True
+        identity_override = named if cover_named else "沙发套"
+        core_override = "给沙发套上保护罩，改变外观"
+        core_en_override = "A sofa cover. It fits over a sofa and changes how the sofa looks"
+        frame4_en = _SOFA_COVER_FRAME4_EN
+        frame4_zh = _SOFA_COVER_FRAME4_ZH
+        image_dir_override = "沙发套平铺、套上沙发前后、面料细节"
+        if cover_named and cover_from_materials:
+            grade = "A"
+        else:
+            grade = "B"
+    elif sofa_named and strong_hits:
+        grade = "C"
+        candidates = ["sofa", strong_hits[0]]
+        other = _ZONE_QUESTION.get(strong_hits[0], strong_hits[0])
+        question = f"你写的是沙发，资料里又像{other}。它是哪一种？"
+        frame4_en = _IN_USE_EN
+        frame4_zh = "身份未定时，只展示商品正在被使用。"
+    elif sofa_named or (sofa_from_materials and not strong_hits):
+        zone = "generic"
+        lock = True
+        product_named = True
+        sofa_claims = True
+        identity_override = named if sofa_named else "沙发"
+        core_override = "让人坐着更舒服"
+        core_en_override = "A sofa. A person sits in it and feels comfortable"
+        frame4_en = _SOFA_FRAME4_EN
+        frame4_zh = _SOFA_FRAME4_ZH
+        image_dir_override = "沙发外观、坐上去的放松感、客厅场景"
+        if sofa_named and sofa_from_materials:
+            grade = "A"
+        else:
+            grade = "B"
     elif len(strong_hits) >= 2:
         grade = "C"
         candidates = strong_hits[:2]
@@ -452,6 +561,8 @@ def build_product_function_profile(analysis: dict | None, user_prompt: str = "")
         lock = False
         product_named = False
         ice_claims = False
+        sofa_claims = False
+        cover_claims = False
         identity_override = ""
         core_override = ""
         core_en_override = ""
@@ -482,6 +593,16 @@ def build_product_function_profile(analysis: dict | None, user_prompt: str = "")
         es = ["Hielo para bebidas", "Cubos enteros", "Desmoldado fácil"]
         pt = ["Gelo para bebidas", "Cubos inteiros", "Desenforme fácil"]
         en = ["Ice cubes in the drink", "Cubes from this mold", "Ready for the glass"]
+    elif sofa_claims:
+        inferred_zh = ["坐感舒服", "靠背放松", "久坐也稳"]
+        es = ["Asiento cómodo", "Espalda relajada", "Descanso en casa"]
+        pt = ["Assento confortável", "Costas relaxadas", "Descanso em casa"]
+        en = ["Comfortable seat", "Relaxed back", "Easy home rest"]
+    elif cover_claims:
+        inferred_zh = ["套上就变样", "贴合沙发", "面料好看"]
+        es = ["Sofá renovado", "Funda a medida", "Cambio de look"]
+        pt = ["Sofá renovado", "Capa sob medida", "Novo visual"]
+        en = ["Sofa looks renewed", "Fitted cover", "Fresh look"]
     else:
         es, pt, en = _localized_claims(zone, f"{evidence} {filename}")
     names = _listed(analysis.get("upload_name_list"))
@@ -509,7 +630,7 @@ def build_product_function_profile(analysis: dict | None, user_prompt: str = "")
         "core_job": core_override or meta[3],
         "mechanism": meta[4],
         "form": meta[5],
-        "image_direction": meta[6],
+        "image_direction": image_dir_override or meta[6],
         "core_job_en": core_en_override
         or ZONE_PROFILES.get(zone, ZONE_PROFILES["generic"]).get("label_en")
         or meta[3],

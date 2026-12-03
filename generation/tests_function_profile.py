@@ -151,3 +151,63 @@ class ProductFunctionProfileTests(SimpleTestCase):
         self.assertIn("soft green", lock)
         self.assertIn("stays on the package", lock)
         self.assertNotIn("pink", lock.lower())
+
+    def test_sofa_frame4_compares_sitting_comfort_not_clean_dirty(self):
+        prompt = (
+            "这是一个沙发，帮我分析该商品的作用，帮我制作9张商品主图，"
+            "面向 TikTok Shop 墨西哥站点，图中文字使用西班牙语，不要拼图。"
+        )
+        analysis = stamp_function_profile(
+            {
+                "product_name_en": "living room sofa",
+                "visual_identity": "three seat fabric sofa",
+                "category": "furniture",
+            },
+            prompt,
+        )
+        profile = analysis["product_function_profile"]
+        self.assertEqual(profile["identity_name"], "沙发")
+        self.assertIn("舒服", profile["core_job"])
+        card = profile["frame4_comparison_en"]
+        self.assertIn("plain hard chair", card)
+        self.assertIn("sits in this sofa", card)
+        self.assertIn("lower back", card)
+        self.assertNotIn("dirty", card.lower())
+        self.assertNotIn("stain", card.lower())
+        from generation.services.prompt_builder import _build_frame4_isolated_prompt
+
+        text = _build_frame4_isolated_prompt(
+            {"index": 4, "role": "usp_primary"},
+            {
+                "product_analysis": analysis,
+                "user_prompt": prompt,
+                "plan_template": "tk_mx_ecommerce_9",
+            },
+        )
+        self.assertIn("plain hard chair", text)
+        self.assertIn("Left half", text)
+        self.assertNotIn("dirty", text.lower())
+
+    def test_sofa_cover_compares_fitted_cover_not_sitting_comfort(self):
+        analysis = stamp_function_profile(
+            {"product_name_en": "sofa cover", "label_text_exact": "Sofa Cover"},
+            "这是一个沙发套，帮我制作9张商品主图，不要拼图",
+        )
+        profile = analysis["product_function_profile"]
+        self.assertEqual(profile["identity_name"], "沙发套")
+        card = profile.get("frame4_comparison_en") or ""
+        self.assertNotIn("plain hard chair", card)
+        self.assertIn("no cover", card)
+        self.assertIn("fitted with this sofa cover", card)
+        from generation.services.prompt_builder import _build_frame4_isolated_prompt
+
+        text = _build_frame4_isolated_prompt(
+            {"index": 4, "role": "usp_primary"},
+            {
+                "product_analysis": analysis,
+                "user_prompt": "这是一个沙发套，帮我制作9张商品主图，不要拼图",
+                "plan_template": "tk_mx_ecommerce_9",
+            },
+        )
+        self.assertIn("fitted with this sofa cover", text)
+        self.assertNotIn("plain hard chair", text)
