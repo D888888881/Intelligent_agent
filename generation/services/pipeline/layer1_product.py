@@ -49,6 +49,9 @@ def run_layer1_product_understanding(
         from generation.services.product_usage_semantics import normalize_product_usage_analysis
 
         analysis = normalize_product_usage_analysis(analysis, job_prompt)
+        from generation.services.product_function_profile import stamp_function_profile
+
+        analysis = stamp_function_profile(analysis, job_prompt)
 
     summary = {
         "has_analysis": bool(analysis),

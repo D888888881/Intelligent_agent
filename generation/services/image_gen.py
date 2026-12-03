@@ -58,6 +58,12 @@ def generate_image_file(
                         "Show one unit unless this frame's instructions ask for a color lineup. "
                         + full_prompt
                     )
+        from generation.services.prompt_builder import FRAME4_COMPARISON_LEAD, WHITE_CATALOG_LEAD
+
+        for lead in (WHITE_CATALOG_LEAD, FRAME4_COMPARISON_LEAD):
+            if lead in full_prompt:
+                full_prompt = lead + full_prompt.replace(lead, "", 1)
+                break
         try:
             content = generate_image_bytes(
                 prompt=full_prompt,

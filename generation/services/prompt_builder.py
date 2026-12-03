@@ -6,6 +6,18 @@ from generation.services.product_sku_guard import build_sku_anchor_block
 from generation.services.tk_mx_listing import WHITE_BG_SCENE_PROMPT_EN
 from generation.services.variant_shots import white_bg_variant_lineup_en
 
+WHITE_CATALOG_LEAD = (
+    "WHITE CATALOG — The background is pure #FFFFFF. "
+    "The set theme color does not color this background. "
+    "One product only, upright, front view, centered, with a soft neutral shadow. "
+    "No text, no icons, no people, and no props. "
+)
+
+FRAME4_COMPARISON_LEAD = (
+    "FRAME 4 COMPARISON — One photograph shows two states side by side. "
+    "Left half: before this product is used. Right half: the same subject after this product is used. "
+)
+
 FRAME4_PRIORITY_GOAL_EN = (
     "FRAME 4 PRIMARY GOAL — One photograph: unmistakable BEFORE→AFTER on the SAME efficacy as packaging "
     "and hero/frame-3 Spanish benefits (product_efficacy_anchor_en + frame4_authoritative_en). "
@@ -312,13 +324,80 @@ def _angle_placement_priority_block(shot: dict, plan: dict, *, is_white_catalog:
     return " ".join(chunks)
 
 
+def _build_white_catalog_prompt(plan: dict, shot: dict) -> str:
+    """图二只做白底合规图，不吃套图主题色。"""
+    anchor = build_sku_anchor_block(plan, shot)[:420]
+    return f"{WHITE_CATALOG_LEAD}{anchor}".strip()
+
+
+def _duty_language(plan: dict) -> str:
+    from generation.services.listing_copy_language import on_image_language_label
+
+    return on_image_language_label(plan)
+
+
+def _build_duty_frame_prompt(shot: dict, plan: dict) -> str:
+    """使用步骤、核心功能、成分整图各自只做一件事。"""
+    analysis = plan.get("product_analysis") or {}
+    profile = analysis.get("product_function_profile") or {}
+    lang = _duty_language(plan)
+    variant = (shot.get("frame5_variant") or shot.get("frame3_variant") or "").strip()
+    anchor = build_sku_anchor_block(plan, shot)[:280]
+    if variant == "usage_steps":
+        raw = analysis.get("correct_usage_steps_en") or profile.get("usage_steps") or []
+        steps = [str(item).strip() for item in raw if str(item).strip()][:4]
+        if not steps:
+            job = (profile.get("core_job_en") or analysis.get("primary_function") or "use the product").strip()
+            steps = [f"prepare {job}", f"use it for {job}", "the result is visible"]
+        sequence = " | ".join(f"{i}. {step}" for i, step in enumerate(steps, 1))
+        return (
+            "USAGE STEPS FRAME — One refined photograph, three moments in a row, same scene and same light. "
+            "Each moment is the next action of using this product. "
+            f"Captions in {lang} translate only these actions: {sequence}. "
+            "No second benefit, no lifestyle story, and no before-and-after. "
+            "Polished commercial photography: soft light, real materials, generous spacing. "
+            f"{anchor}"
+        )
+    if variant == "core_functions":
+        job = (
+            profile.get("core_job_en")
+            or analysis.get("primary_function")
+            or "the product's main use"
+        )
+        return (
+            "CORE FUNCTION FRAME — The core function fills most of the picture. "
+            f"Core function: {str(job)[:240]}. "
+            "Show the product performing that function, large, and show the result of that function. "
+            f"One short headline in {lang} names this function. "
+            "The background stays quiet. Polished commercial light, not a plain diagram and not a white catalog. "
+            f"{anchor}"
+        )
+    ings = analysis.get("key_ingredients") or analysis.get("ingredients") or []
+    if isinstance(ings, str):
+        ings = [ings]
+    names = [str(item).strip() for item in ings if str(item).strip()][:6]
+    subject = (
+        "; ".join(names)
+        if names
+        else "the product's visible material: gel, foam, oil, powder, or the pieces it is made from"
+    )
+    return (
+        "INGREDIENT FRAME — Ingredients and textures occupy about three quarters of the picture. "
+        f"Show: {subject}. "
+        "Arrange them as a refined still life, large and overlapping, with soft studio light and rich texture. "
+        "No product package, no person, and no usage steps. "
+        f"A small label, if any, is in {lang} and names only what is visible. "
+        f"{anchor}"
+    )
+
+
 def _build_frame2_variant_lineup_prompt(plan: dict) -> str:
     """白底多款：短提示放在最前，避免被 8000 字截断后只剩「居中一个商品」。"""
     count = _listing_variant_count(plan)
     prefix = _core_function_prefix(plan, {"index": 2})
     return (
         f"{prefix} "
-        f"WHITE CATALOG. One photograph on pure #FFFFFF. No text, no icons, no people. "
+        f"{WHITE_CATALOG_LEAD}"
         f"Draw all {count} attached reference products in one horizontal row, left to right, "
         "in the same order as the attached images. "
         "Each item keeps the color and pattern of its own photo. "
@@ -469,12 +548,9 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " No text on image."
         )
     return (
-        "ONE photo of the attached product."
-        " COMPARISON SUBJECT: the result named on the package."
-        " LEFT: that result before this product is used."
-        " RIGHT: the same subject after this product is used."
-        " UNCHANGED: the package shape."
-        " No text on image."
+        "ONE photo of the attached product being used. "
+        "The product matches the reference shape and colors. "
+        "No text on image."
     )
 
 
@@ -528,10 +604,14 @@ def _build_frame4_isolated_prompt(shot: dict, plan: dict, *, attach_reference: b
             user,
         ]
     )
+    profile = analysis.get("product_function_profile") or {}
+    profile_card = (profile.get("frame4_comparison_en") or "").strip()
     if zone == "handheld_tool":
         from generation.services.tool_product_scene import tool_frame4_card
 
         card = tool_frame4_card(analysis, user)
+    elif profile_card and zone == "generic":
+        card = profile_card
     else:
         card = _frame4_card_text(
             zone,
@@ -544,8 +624,8 @@ def _build_frame4_isolated_prompt(shot: dict, plan: dict, *, attach_reference: b
         shape = (
             " PACKAGE SHAPE LOCK — Copy the reference package outline, cap, label, colors, and proportions."
         )
-    clean = f"{_core_function_prefix(plan, shot)} {card}{shape}"
-    parts = [card]
+    clean = f"{FRAME4_COMPARISON_LEAD}{_core_function_prefix(plan, shot)} {card}{shape}"
+    parts = [FRAME4_COMPARISON_LEAD, card]
     if shape:
         parts.append(shape.strip())
     style_lock = (plan.get("listing_style_lock_en") or "").strip()
@@ -666,6 +746,18 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
         _gate_idx = int(shot.get("index") or 0)
     except (TypeError, ValueError):
         _gate_idx = 0
+    _gate_role = (shot.get("role") or "").strip()
+    _gate_tpl = (plan.get("plan_template") or "").strip()
+    if _gate_role == "white_bg_catalog" or (_gate_tpl == "tk_mx_ecommerce_9" and _gate_idx == 2):
+        if _gate_idx == 2 and _listing_variant_count(plan) > 1:
+            return _build_frame2_variant_lineup_prompt(plan)
+        return _build_white_catalog_prompt(plan, shot)
+    _duty = (shot.get("frame5_variant") or "").strip()
+    if _duty not in ("usage_steps", "core_functions", "ingredient_composition"):
+        if _gate_idx in (3, 5) and (shot.get("frame3_variant") or shot.get("layout_subtype") or "") == "ingredient_composition":
+            _duty = "ingredient_composition"
+    if _duty in ("usage_steps", "core_functions", "ingredient_composition"):
+        return _build_duty_frame_prompt(shot, plan)
     if _gate_idx == 4:
         from generation.services.tool_product_scene import is_handheld_tool
 

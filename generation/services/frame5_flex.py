@@ -58,9 +58,9 @@ FRAME_5_VARIANTS: list[dict] = [
         "archetype": "simple_steps_sequence",
         "scene_family": "step_flow_single_image",
         "mandate_en": (
-            "FRAME 5 — In use: one real use moment that fills the frame (cropped hands OK, no face). "
-            "Do not draw a numbered step chart. Add this frame's large Spanish text panel. "
-            "NOT duplicate frame 7 TikTok portrait."
+            "FRAME 5 — Usage steps only. One refined photograph with the actions in a row, "
+            "same scene and same light. Each moment is the next step. "
+            "Short captions name the actions. No other benefit and no before-and-after."
         ),
     },
     {
@@ -72,8 +72,9 @@ FRAME_5_VARIANTS: list[dict] = [
         "archetype": "function_highlights",
         "scene_family": "feature_callout_hero",
         "mandate_en": (
-            "FRAME 5 — Core functions: one hero product in a filled scene, plus this frame's large "
-            "Spanish text panel explaining the one benefit; not the same layout as index 1 hero."
+            "FRAME 5 — Core function. The function and its result fill most of the picture. "
+            "The product is large and is shown doing that job. One short headline names the function. "
+            "Quiet background, polished commercial light."
         ),
     },
     {
@@ -85,8 +86,8 @@ FRAME_5_VARIANTS: list[dict] = [
         "archetype": "ingredient_full_bleed",
         "scene_family": "ingredient_still_life",
         "mandate_en": (
-            "FRAME 5 — Ingredient composition ONLY: entire frame filled with actives and textures; "
-            "NO product bottle, NO packaging, NO SKU; minimal on-image tags per marketplace language."
+            "FRAME 5 — Ingredient still life. Ingredients and textures occupy about three quarters of the picture, "
+            "large and overlapping, with soft studio light. No product package and no person."
         ),
     },
 ]
@@ -143,22 +144,18 @@ def _build_variant_context(variant_id: str, analysis: dict, usp_fallback: str) -
         kit = "; ".join(includes[:8]) if includes else "all items visible on packaging"
         return f"Kit must show: {kit}."
     if variant_id == "usage_steps":
-        return (
-            "Show one real in-use action that matches this product. "
-            "Do not print Step 1, Step 2, Paso 1, or a numbered tutorial. "
-            "The only on-image words are this frame's selling line."
-        )
+        steps = _text_list(analysis.get("correct_usage_steps_en"))[:4]
+        sequence = "; ".join(steps) if steps else "prepare, use for the core job, show the result"
+        return f"Show only these actions, in order: {sequence}."
     if variant_id == "core_functions":
-        return f"Visualize core functions: {usp_txt}."
+        profile = analysis.get("product_function_profile") or {}
+        job = (profile.get("core_job_en") or analysis.get("primary_function") or usp_txt)[:240]
+        return f"Make this core function the largest subject: {job}."
     if variant_id == "ingredient_composition":
         ings = _text_list(analysis.get("key_ingredients")) or _text_list(analysis.get("ingredients"))
         if ings:
-            return (
-                "Full-frame ingredient still-life only — highlight: "
-                + "; ".join(ings[:6])
-                + ". NO product bottle in frame."
-            )
-        return "Full-frame ingredient still-life only; NO product bottle in frame."
+            return "Fill most of the frame with: " + "; ".join(ings[:6]) + "."
+        return "Fill most of the frame with the product's visible material. Do not print unlisted ingredient names."
     return ""
 
 

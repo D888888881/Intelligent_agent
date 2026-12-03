@@ -41,14 +41,18 @@ def prepare_listing_plan_for_generation(plan: dict, *, job=None) -> dict:
         return plan
 
     plan = dict(plan)
+    from generation.services.product_function_profile import stamp_function_profile
+
+    analysis = dict(plan.get("product_analysis") or {})
     if job is not None:
         from generation.services.job_references import job_attachments
         from generation.services.product_usage_semantics import attach_package_hints
 
-        plan["product_analysis"] = attach_package_hints(
-            plan.get("product_analysis") or {},
-            job_attachments(job),
-        )
+        analysis = attach_package_hints(analysis, job_attachments(job))
+    plan["product_analysis"] = stamp_function_profile(
+        analysis,
+        plan.get("user_prompt") or plan.get("subject_lock") or "",
+    )
     plan = ensure_listing_variation(plan)
     plan = apply_tk_mx_listing_plan(plan)
     plan = apply_product_usage_locks(plan)
@@ -100,5 +104,9 @@ def prepare_listing_plan_for_generation(plan: dict, *, job=None) -> dict:
     from generation.services.tool_product_scene import apply_tool_scene_locks
 
     plan = apply_tool_scene_locks(plan)
+    from generation.services.product_function_profile import bind_profile_to_shots, enforce_profile_sku
+
+    plan = enforce_profile_sku(plan)
+    plan = bind_profile_to_shots(plan)
     plan["listing_generation_enforced"] = True
     return plan

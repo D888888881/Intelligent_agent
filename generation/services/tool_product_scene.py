@@ -283,6 +283,11 @@ def apply_tool_scene_locks(plan: dict) -> dict:
     if not is_listing_ecommerce_plan(plan):
         return plan
     analysis = dict(plan.get("product_analysis") or {})
+    profile = analysis.get("product_function_profile") or {}
+    if profile.get("grade") == "C":
+        return plan
+    if profile.get("lock_zone") and profile.get("zone") not in ("handheld_tool", ""):
+        return plan
     user = (plan.get("user_prompt") or plan.get("subject_lock") or "")[:800]
     scene = tool_scene(analysis, user)
     if not scene:
@@ -294,7 +299,9 @@ def apply_tool_scene_locks(plan: dict) -> dict:
     analysis["tool_kind"] = scene["kind"]
     analysis["application_zone"] = "handheld_tool"
     plan["product_analysis"] = analysis
-    plan["listing_core_function_en"] = tool_core_function_en(analysis, user)
+    from generation.services.product_function_profile import effect_frames_clause
+
+    plan["listing_core_function_en"] = tool_core_function_en(analysis, user) + effect_frames_clause(analysis)
     plan["identity_lock"] = f"{tool_identity_lock_en(analysis, user)} {(plan.get('identity_lock') or '')}".strip()
     plan["sku_strict_guard_en"] = tool_identity_lock_en(analysis, user)
     if scene["kind"] == "weld":

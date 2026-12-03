@@ -293,14 +293,18 @@ def _customer_claims(analysis: dict, usps: list[str]) -> tuple[list[str], list[s
         if pattern.search(blob):
             claims.extend(claim_bank)
             needs.extend(need_bank)
-            if pattern.pattern.startswith(r"甲癣|甲癖") and (
-                analysis.get("application_zone") or "generic"
-            ) in ("", "generic", "skin_face"):
+            profile = analysis.get("product_function_profile") or {}
+            identity_locked = bool(profile.get("lock_zone") or profile.get("grade") == "C")
+            if (
+                not identity_locked
+                and pattern.pattern.startswith(r"甲癣|甲癖")
+                and (analysis.get("application_zone") or "generic") in ("", "generic", "skin_face")
+            ):
                 analysis["application_zone"] = "nail_fungus"
-            if "desodorante" in pattern.pattern and (analysis.get("application_zone") or "generic") in (
-                "",
-                "generic",
-                "skin_face",
+            if (
+                not identity_locked
+                and "desodorante" in pattern.pattern
+                and (analysis.get("application_zone") or "generic") in ("", "generic", "skin_face")
             ):
                 analysis["application_zone"] = "body_deo"
     return claims, needs
@@ -310,6 +314,11 @@ def _marketing_text_pool(plan: dict, analysis: dict, usps_cn: list[str]) -> list
     from generation.services.tool_product_scene import is_handheld_tool, tool_headline
 
     user = (plan.get("user_prompt") or plan.get("subject_lock") or "")[:800]
+    profile = analysis.get("product_function_profile") or {}
+    if profile.get("grade") == "C":
+        from generation.services.product_function_profile import on_image_claims
+
+        return on_image_claims(plan, profile) or ["Clear use"]
     if is_handheld_tool(analysis, user):
         lines = []
         for index in range(1, 10):
@@ -338,7 +347,10 @@ def _marketing_text_pool(plan: dict, analysis: dict, usps_cn: list[str]) -> list
     if customer_needs:
         existing = _text_list(analysis.get("spanish_customer_needs"))
         analysis["spanish_customer_needs"] = customer_needs + existing
-    pool: list[str] = list(customer_claims)
+    from generation.services.product_function_profile import claim_conflicts_zone, on_image_claims
+
+    pool: list[str] = list(on_image_claims(plan, profile))
+    pool.extend(customer_claims)
     for key in keys:
         pool.extend(_text_list(analysis.get(key)))
     for u in usps_cn:
@@ -369,6 +381,8 @@ def _marketing_text_pool(plan: dict, analysis: dict, usps_cn: list[str]) -> list
     for item in pool:
         text = str(item).strip()
         if not _is_on_image_language(text) or _is_usage_instruction(text):
+            continue
+        if profile.get("lock_zone") and claim_conflicts_zone(text, profile.get("zone") or ""):
             continue
         key = _norm_key(text)
         if not key or key in seen:

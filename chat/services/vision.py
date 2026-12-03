@@ -175,6 +175,8 @@ ECOMMERCE_PRODUCT_ANALYSIS_PROMPT = """
 - 若仅有颜色不同但款式相同，仍按颜色拆 variant；若款式+颜色都不同，variant_label 里同时体现。
 
 额外要求：visual_identity 必须足够让画师在「全新棚拍/场景」中画出同一 SKU，而不是复刻这张参考图。
+label_text_exact 只逐字抄写画面上看得见的包装文字。商品身份以包装文字和用户说明为准，不要只按外形改成另一种商品。
+key_selling_points、pain_points、spanish_headlines 可以写这个核心用途下常见的商业好处；容量、成分、规格数字只写画面上读得到的内容。禁止把商品写成另一种商品。
 before/after 与 category comparison 必须基于该商品真实品类与功能推断，不可编造医疗承诺。
 沐浴露/沐浴啫喱：before/after 必须针对淋浴中的身体皮肤+泡沫，禁止画发丝毛躁对比。护发/洗发/发膜：只针对头发。禁止沐浴露与护发对比主体互换。
 牙膏/口腔：牙齿笑容；洗面奶/面霜：面部皮肤；洁厕：洁具表面，无需人物。

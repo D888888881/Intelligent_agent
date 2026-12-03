@@ -168,13 +168,14 @@ def _build_ingredient_context(analysis: dict) -> str:
     ings = _text_list(analysis.get("key_ingredients")) or _text_list(analysis.get("ingredients"))
     if ings:
         return (
-            "Ingredient hero still-life — feature: "
+            "Ingredients occupy about three quarters of the frame: "
             + "; ".join(ings[:6])
-            + ". Full frame ingredients only; zero product packaging in shot."
+            + ". Refined overlapping still life, soft studio light. No product package."
         )
     return (
-        "Ingredient hero still-life — botanical actives, water, vitamins, oils by category; "
-        "full frame, no product bottle."
+        "The product's visible material fills about three quarters of the frame: "
+        "gel, foam, oil, powder, or the pieces it is made from. "
+        "Refined still life, no product package, and no invented ingredient names."
     )
 
 

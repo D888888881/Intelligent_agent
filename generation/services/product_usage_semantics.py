@@ -136,6 +136,8 @@ def attach_package_hints(analysis: dict, attachments) -> dict:
     hint = " ".join(names).strip()
     if hint:
         analysis["upload_name_hint"] = hint[:300]
+    if names:
+        analysis["upload_name_list"] = names[:12]
     return analysis
 
 
@@ -462,7 +464,12 @@ def _marketing_truth_blob(analysis: dict) -> str:
 def _analysis_evidence_blob(analysis: dict, user_prompt: str = "") -> str:
     from generation.services.product_listing_narrative import is_meta_listing_instruction
 
-    prompt_slice = user_prompt[:500] if not is_meta_listing_instruction(user_prompt) else ""
+    if is_meta_listing_instruction(user_prompt):
+        from generation.services.product_function_profile import extract_named_product
+
+        prompt_slice = extract_named_product(user_prompt)
+    else:
+        prompt_slice = user_prompt[:500]
     return " ".join(
         [
             str(analysis.get("category") or ""),
@@ -507,7 +514,15 @@ def _decisive_zone_from_marketing(analysis: dict) -> str | None:
 
 def reconcile_application_zone(analysis: dict, user_prompt: str = "") -> str:
     """包装 + 营销文案优先于识图 application_zone 与淋浴场景叙述。"""
+    from generation.services.product_function_profile import zone_override_for_profile
     from generation.services.tool_product_scene import is_handheld_tool
+
+    locked = zone_override_for_profile(
+        analysis.get("product_function_profile") if isinstance(analysis, dict) else None,
+        user_prompt,
+    )
+    if locked:
+        return locked
 
     if is_handheld_tool(analysis, user_prompt):
         return "handheld_tool"
@@ -1117,7 +1132,9 @@ def apply_product_usage_locks(plan: dict) -> dict:
         analysis.get("product_efficacy_anchor_en") or build_product_efficacy_anchor_en(analysis)
     ).strip()
     plan["listing_product_efficacy_anchor_en"] = anchor
-    plan["listing_core_function_en"] = build_core_function_line_en(analysis, user)
+    from generation.services.product_function_profile import effect_frames_clause
+
+    plan["listing_core_function_en"] = build_core_function_line_en(analysis, user) + effect_frames_clause(analysis)
     target = application_target_en(zone, analysis, user)
     if zone == "hair" and SPRAY_FORM_KW.search(_pack_blob(analysis)):
         analysis["correct_usage_steps_en"] = [

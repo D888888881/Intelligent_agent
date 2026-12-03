@@ -305,7 +305,7 @@ CAMERA_RING_BY_INDEX: dict[int, list[dict[str, str]]] = {
         {
             "code": "outdoor_payoff",
             "short": "outdoor payoff",
-            "orientation": "Outdoor bench or path in the SAME color grade as the set; wide 35mm; no golden hour, no sunset pink.",
+            "orientation": "Outdoor bench or path in the SAME color grade as the set; wide 35mm.",
             "mandate": "CAMERA MANDATE — Outdoor payoff wide, same grade as the set.",
         },
         {

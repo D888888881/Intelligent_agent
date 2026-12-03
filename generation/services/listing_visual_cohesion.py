@@ -16,8 +16,8 @@ BACKGROUND_STRATEGY_BY_INDEX: dict[int, str] = {
         "not duplicate hero layout."
     ),
     4: (
-        "BACKGROUND — Before/after in the SET theme color. Only brightness may change between halves; "
-        "do not switch the after-half to pink, gold, or another hue."
+        "BACKGROUND — Before/after in the SET theme color. Only brightness may change between halves. "
+        "Both halves keep that same theme."
     ),
     5: (
         "BACKGROUND — Studio strip, vertical gradient, or clean tabletop; specs/compare layout."
@@ -33,8 +33,7 @@ BACKGROUND_STRATEGY_BY_INDEX: dict[int, str] = {
         "BACKGROUND — Textured surface flat-lay (marble, linen, wood) — overhead only for this index."
     ),
     9: (
-        "BACKGROUND — Same location family and the SAME color grade as frames 1–8. "
-        "Do not switch this frame to golden hour, sunset pink, rose, or a warmer accent."
+        "BACKGROUND — Same location family and the SAME color grade as frames 1–8."
     ),
 }
 
@@ -158,7 +157,6 @@ def build_listing_design_system(plan: dict) -> str:
 
 COLOR_TEMP_NEGATIVE = (
     "inconsistent color temperature vs other listing frames, one frame in a different hue, "
-    "pink or rose frame inside a gray set, gold sunset frame inside a cool set, "
     "random color grade shift, mismatched white balance, second accent color"
 )
 
@@ -177,30 +175,10 @@ def _text_list(val) -> list[str]:
 
 
 def _forbidden_drift(theme: str) -> str:
-    blob = (theme or "").lower()
-    grayish = any(
-        w in blob
-        for w in (
-            "gray",
-            "grey",
-            "silver",
-            "charcoal",
-            "black",
-            "white",
-            "neutral",
-            "灰",
-            "银",
-            "黑",
-            "白",
-        )
-    )
-    if grayish:
-        return (
-            "This set is gray/neutral. Do not turn walls, light, props, clothes, or the background "
-            "pink, rose, peach, coral, magenta, or sunset gold."
-        )
     return (
-        f"Stay inside {theme}. Do not introduce pink, gold, or any second accent the rest of the set does not use."
+        f"Background, walls, light, clothes, and props stay in {theme}. "
+        "The package keeps the colors printed on the reference. "
+        "A color that appears only on the package stays on the package."
     )
 
 
@@ -216,11 +194,9 @@ def build_set_style_lock(plan: dict) -> str:
         grade = "one neutral grade"
     return (
         "SET STYLE LOCK — This frame is the same photoshoot as every other frame in the set. "
-        f"Color, white balance, contrast, and material finish stay in {theme}, {grade}. "
+        f"Background, white balance, and light stay in {theme}, {grade}. "
         f"{_forbidden_drift(theme)} "
-        "Do not give this frame its own filter, golden hour, sunset, neon, or a pink cast. "
-        "Later lines that mention another light color lose to this lock. "
-        "Index 2 stays pure white; the product itself still matches the set."
+        "Index 2 stays pure white. The product keeps its own printed colors."
     )
 
 
@@ -273,7 +249,7 @@ def _category_palette_override(analysis: dict, user_prompt: str) -> str | None:
         )
     if any(x in blob for x in ("skin", "cream", "serum", "lotion", "护肤", "洁面")):
         return (
-            "beauty campaign: soft neutrals taken from the packaging, one cohesive grade, no extra rose or pink cast — "
+            "beauty campaign: soft neutrals taken from the set theme, one cohesive grade — "
             "single cohesive grade"
         )
     if any(
@@ -383,6 +359,18 @@ def apply_listing_visual_cohesion(plan: dict) -> dict:
                 "Show a believable place (bathroom, vanity, kitchen, or bedroom). "
                 "No plain studio color sweep. Same place-family and color grade as the rest of the set."
             )
+        role = (shot.get("role") or "").strip()
+        if idx == 2 or role == "white_bg_catalog":
+            shot["listing_background_strategy_en"] = (
+                "BACKGROUND — Pure #FFFFFF only. The set theme color does not apply to this frame."
+            )
+            shot["listing_palette_lock_en"] = (
+                "WHITE CATALOG — Background is #FFFFFF. Do not tint it with the set theme."
+            )
+            shot["set_style_lock_en"] = (
+                "WHITE CATALOG — Background stays pure #FFFFFF. The product keeps its printed colors."
+            )
+            continue
         if bg and idx != 2:
             bg = (
                 f"{bg} DESIGNED SURFACE — refined campaign background in {theme}: "

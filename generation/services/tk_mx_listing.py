@@ -446,6 +446,12 @@ def format_step1_preview_markdown(plan: dict) -> str:
         plan.get("listing_image_doctrine") or LISTING_IMAGE_DOCTRINE_ZH,
         "",
     ]
+    from generation.services.product_function_profile import format_function_brief_markdown
+
+    brief = format_function_brief_markdown(plan)
+    if brief:
+        lines.append(brief)
+        lines.append("")
     from generation.services.creative_engine.preview_zh import format_creative_preview_markdown
 
     creative_block = format_creative_preview_markdown(plan)
@@ -466,6 +472,8 @@ def format_step1_preview_markdown(plan: dict) -> str:
         idx = shot.get("index")
         role = shot.get("role", "")
         lines.append(f"### 第 {idx} 张 · {role}")
+        if shot.get("function_focus_zh"):
+            lines.append(f"- 功能焦点：{shot['function_focus_zh']}")
         if shot.get("action_master_zh") or shot.get("primary_action_id"):
             lines.append(
                 f"- 产品动作：{shot.get('action_master_zh') or shot.get('primary_action_id')}"

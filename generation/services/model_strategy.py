@@ -229,7 +229,10 @@ def reference_prefix_for_model(
         return (
             "IMAGE GENERATION TASK — Reference image is attached (images field). Generate ONE 1024×1024 image now. "
             "Do not respond with text asking the user to upload photos — output the image directly. "
-            "Match packaging, logo, label wording, and colors from reference — but NEVER copy reference angle, "
+            "Match the package shape, logo, and label wording from the reference. "
+            "Keep the reference colors on the product itself. "
+            "Background and light follow the set theme, and a package-only color does not recolor the background. "
+            "NEVER copy reference angle, "
             "upright standing placement, or orientation. "
             "Obey PRODUCT PHYSICAL POSE for this frame (tilt, recline, horizontal lay, top-down, or low-angle); "
             "each listing frame uses a different camera height AND different product staging. "
