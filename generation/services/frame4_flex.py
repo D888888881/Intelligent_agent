@@ -7,20 +7,15 @@ from __future__ import annotations
 
 
 FRAME_4_NO_COMPARE_TEXT = (
-
-    "FORBIDDEN ON IMAGE — Any comparison typography: no 'before', 'after', 'antes', 'después', "
-
-    "no 使用前, 使用后, 对比, no arrows with words, no split labels, no Spanish comparison captions. "
-
-    "Tell the story purely through lighting, color, product state, composition, and subject contrast."
-
+    "FORBIDDEN ON IMAGE — Comparison typography only: no 'before', 'after', 'antes', 'después', "
+    "no 使用前, 使用后, no arrows with words, and no left/right stage labels. "
+    "One short benefit headline and one short supporting line about the same benefit are allowed "
+    "as a quiet caption outside the comparison halves."
 )
-
-
 
 FRAME_4_VARIANT_ID = "before_after_visual"
 
-FRAME_4_LABEL_ZH = "使用前→使用后（纯视觉）"
+FRAME_4_LABEL_ZH = "使用前→使用后（可带卖点，禁对比标签）"
 
 FRAME_4_AMAZON_SCENE_VARIANT = {
     "id": "scene_immersion",
@@ -234,43 +229,29 @@ def apply_frame4_flex_variant(plan: dict, *, job=None) -> dict:
 
     if not (shot4.get("consumer_question") or "").strip():
 
-        shot4["consumer_question"] = "用了以后改善有多明显？（纯画面，无对比字）"
-
-
+        shot4["consumer_question"] = "用了以后改善有多明显？（可带卖点，禁对比标签）"
 
     shot4["diversity_lock"] = (
-
-        "Frame 4 — before/after visual only; zero comparison captions; "
-
-        "camera and product rotation must differ from frames 1/2/5."
-
+        "Frame 4 — before/after visual with an optional short benefit caption; "
+        "no antes/después labels; camera and product rotation must differ from frames 1/2/5."
     )
-
-
 
     neg_extra = (shot4.get("negative_extra") or "").strip()
 
     shot4["negative_extra"] = (
-
         f"{neg_extra}, antes después text, before after labels, 使用前 使用后, comparison arrows with words, "
-
-        "split-screen text banners, generic product beside hero SKU, competitor comparison layout, "
+        "split-screen stage labels, generic product beside hero SKU, competitor comparison layout, "
         "plain trust lifestyle only, frame 6 duplicate bathroom scene, no visible before after contrast, "
-        "single packshot only, no split lighting, no transformation subject, benefit headline layout like frame 6"
+        "single packshot only, no split lighting, no transformation subject"
     ).strip(", ")
     shot4["frame4_output_contract_en"] = (
         "OUTPUT CONTRACT — Index 4 must show visible before/after on application zone in ONE photo; "
-        "otherwise reject and regenerate mentally toward split contrast."
+        "a short benefit caption is allowed; comparison stage labels are not."
     )
 
-
-
     plan["frame4_flex_summary_en"] = (
-
         f"Frame 4 is fixed to before/after visual ({FRAME_4_LABEL_ZH}); "
-
         "never render before/after wording; never generic-vs-hero product compare on this frame."
-
     )
 
     plan["shots"] = shots

@@ -55,12 +55,16 @@ _SOFA_EXCLUDE_RE = re.compile(
 _THIS_IS = re.compile(r"这是(?:一个|一款|一台|一只|一件)?\s*([^，。,；;]{2,30})")
 _VAGUE_NAME = re.compile(r"^(这个|那个|很好用|好用|产品|商品|东西|本品)$")
 _TRAILING_DEBRIS = re.compile(r"(的作用|作用|9\s*张|分析|帮我).*$")
+_FRAME4_CAPTION = (
+    "One short benefit caption is allowed. "
+    "No antes, después, before, after, or stage labels on the image."
+)
 _IN_USE_EN = (
     "ONE photo with two states of the same subject. "
     "LEFT: before this product is used. "
     "RIGHT: the same subject after this product is used. "
     "The product matches the reference shape and colors. "
-    "No text on image."
+    f"{_FRAME4_CAPTION}"
 )
 _ICE_FRAME4_EN = (
     "ONE photo. "
@@ -68,7 +72,7 @@ _ICE_FRAME4_EN = (
     "LEFT: the drink with no ice. "
     "RIGHT: the same drink with ice cubes made in this mold. "
     "The mold cavities and colors match the reference. "
-    "No text on image."
+    f"{_FRAME4_CAPTION}"
 )
 _ICE_FRAME4_ZH = "同一杯饮料。左边没有冰块，右边放入这只模具做出的冰块。模具的孔型和颜色照参考图。"
 _SOFA_FRAME4_EN = (
@@ -78,7 +82,7 @@ _SOFA_FRAME4_EN = (
     "RIGHT: the same person sits in this sofa from the reference, body relaxed, leaning into the backrest, looking comfortable. "
     "The sofa shape and colors match the reference. "
     "The plain chair is only a contrast seat. "
-    "No text on image."
+    f"{_FRAME4_CAPTION}"
 )
 _SOFA_FRAME4_ZH = (
     "同一个人坐着。左边坐在普通硬椅上，身体僵着、手托着腰，坐得难受；"
@@ -90,7 +94,7 @@ _SOFA_COVER_FRAME4_EN = (
     "LEFT: that sofa with no cover on it. "
     "RIGHT: the same sofa fitted with this sofa cover from the reference. "
     "The cover fabric, pattern, and colors match the reference. "
-    "No text on image."
+    f"{_FRAME4_CAPTION}"
 )
 _SOFA_COVER_FRAME4_ZH = (
     "同一只沙发。左边没有套沙发套；右边套上参考图里的这只沙发套，面料、花色和颜色照参考图。"

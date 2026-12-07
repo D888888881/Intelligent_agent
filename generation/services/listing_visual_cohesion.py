@@ -152,7 +152,8 @@ def build_listing_design_system(plan: dict) -> str:
         "LAYOUT: editorial. The headline is large and is this frame's selling point. "
         "BACKGROUND: a refined campaign surface in the same theme — layered planes and a quiet material "
         "recolored into the theme. Not a blank wall. "
-        "Index 2 stays pure #FFFFFF with no design overlay. Index 4 keeps the background and has no marketing type."
+        "Index 2 stays pure #FFFFFF with no design overlay. "
+        "Index 4 keeps the background and may show one short benefit caption, never antes/después labels."
     )
 
 COLOR_TEMP_NEGATIVE = (

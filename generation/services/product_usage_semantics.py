@@ -154,7 +154,7 @@ FRAME4_MODEL_MANDATE_BASE = (
     "FRAME 4 MODEL REQUIRED — A photorealistic person must appear showing the before→after "
     "transformation while using or right after using the hero SKU (same application zone). "
     "Single photograph with visible problem state vs improved state on the person — NOT product-only still life. "
-    "Zero comparison text labels on image."
+    "A short benefit caption is allowed. No antes/después comparison labels."
 )
 
 FRAME4_MODEL_BY_ZONE: dict[str, str] = {

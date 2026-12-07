@@ -235,7 +235,7 @@ def tool_frame4_card(analysis: dict | None, user_prompt: str = "") -> str:
         f"RIGHT: {scene['after']}. "
         "The tool lies whole beside the workpiece. No person and no hands. "
         "UNCHANGED: the tool shape from the reference. "
-        "No text on image."
+        "One short benefit caption is allowed. No antes/después comparison labels."
     )
 
 

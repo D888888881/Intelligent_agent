@@ -160,7 +160,10 @@ def apply_frame4_comparison_contract(plan: dict) -> dict:
         shot["product_usage_frame_lock_en"] = plan["frame4_comparison_contract_en"]
         shot["conversion_visual_lock_en"] = plan["frame4_comparison_contract_en"]
         shot["transformation_story_lock"] = plan["frame4_comparison_contract_en"]
-        shot["frame4_no_text_lock_en"] = "INDEX 4 — no overlay text."
+        shot["frame4_no_text_lock_en"] = (
+            "INDEX 4 TEXT — One short benefit headline is allowed. "
+            "Forbidden: antes, después, before, after, 使用前, 使用后, and stage labels."
+        )
         shot.pop("frame4_content_lock", None)
         shot.pop("frame4_efficacy_anchor_en", None)
         shot.pop("prompt_en", None)

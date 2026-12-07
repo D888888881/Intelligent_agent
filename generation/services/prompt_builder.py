@@ -18,6 +18,13 @@ FRAME4_COMPARISON_LEAD = (
     "Left half: before this product is used. Right half: the same subject after this product is used. "
 )
 
+FRAME4_BENEFIT_TEXT_EN = (
+    "FRAME 4 TEXT — One short benefit headline is allowed, plus one short supporting line about the same benefit. "
+    "Put the words as a quiet campaign caption outside the comparison halves. "
+    "FORBIDDEN on image: antes, después, before, after, 使用前, 使用后, left/right stage labels, "
+    "and arrows with comparison words."
+)
+
 FRAME4_PRIORITY_GOAL_EN = (
     "FRAME 4 PRIMARY GOAL — One photograph: unmistakable BEFORE→AFTER on the SAME efficacy as packaging "
     "and hero/frame-3 Spanish benefits (product_efficacy_anchor_en + frame4_authoritative_en). "
@@ -59,7 +66,7 @@ def _core_function_prefix(plan: dict, shot: dict) -> str:
         idx = int(shot.get("index") or 0)
     except (TypeError, ValueError):
         idx = 0
-    if idx in (2, 4):
+    if idx == 2:
         return f"{line} No selling-point text on this image."
     headline = (shot.get("headline_es") or "").strip()
     if headline and not _placeholder_on_image(headline) and not _generic_selling_line(headline):
@@ -67,7 +74,14 @@ def _core_function_prefix(plan: dict, shot: dict) -> str:
 
         headline = localize_on_image_line(headline, plan)[:56]
         lang = on_image_language_label(plan)
+        if idx == 4:
+            return (
+                f"{line} THIS FRAME BENEFIT CAPTION in {lang} — «{headline}» only. "
+                f"{FRAME4_BENEFIT_TEXT_EN}"
+            )
         return f"{line} THIS FRAME SELLING POINT in {lang} — «{headline}» only."
+    if idx == 4:
+        return f"{line} {FRAME4_BENEFIT_TEXT_EN}"
     return line
 
 
@@ -435,7 +449,7 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " RIGHT: the same hair smooth and shiny."
             " UNCHANGED: the package shape."
             f"{spray_line}"
-            " No text on image."
+            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "body_bath":
         return (
@@ -444,7 +458,7 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: dull body skin."
             " RIGHT: the same skin with cleansing foam."
             " UNCHANGED: the wall, the tiles, the floor, and the bottle shape."
-            " No text on image."
+            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "hand_wash":
         return (
@@ -453,7 +467,7 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: many small germ specks on the hands."
             " RIGHT: the same hands with those specks gone."
             " UNCHANGED: the bottle shape."
-            " No text on image."
+            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "nail_fungus":
         return (
@@ -462,7 +476,7 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: a yellowed stained nail."
             " RIGHT: the same nail looking clearer and more cared for."
             " UNCHANGED: the package shape."
-            " No text on image."
+            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "body_deo":
         return (
@@ -471,7 +485,7 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: the underarm before use."
             " RIGHT: the same underarm after the product is applied."
             " UNCHANGED: the package shape."
-            " No text on image."
+            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "wearable":
         return (
@@ -480,7 +494,7 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: the outfit without the scarf."
             " RIGHT: the same outfit wearing this scarf."
             " UNCHANGED: the package colors and the person's hair."
-            " No text on image."
+            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "skin_face":
         if exfoliation:
@@ -491,7 +505,7 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
                 " LEFT: dull facial skin."
                 " RIGHT: the same face smoother and more luminous."
                 " UNCHANGED: the package shape."
-                " No text on image."
+                f" {FRAME4_BENEFIT_TEXT_EN}"
             )
         return (
             "ONE photo of the attached product."
@@ -499,7 +513,7 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: dull facial skin."
             " RIGHT: the same facial skin looking fresher."
             " UNCHANGED: the package shape."
-            " No text on image."
+            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "oral":
         return (
@@ -508,7 +522,7 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: dull teeth."
             " RIGHT: the same teeth looking cleaner."
             " UNCHANGED: the package shape."
-            " No text on image."
+            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "body_hand":
         return (
@@ -517,7 +531,7 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: dry skin."
             " RIGHT: the same skin looking softer."
             " UNCHANGED: the package shape."
-            " No text on image."
+            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "handheld_tool":
         return (
@@ -526,7 +540,7 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             "LEFT: the piece is unfinished. "
             "RIGHT: the same piece is finished. "
             "The worker's hand holds this tool on the workpiece. "
-            "No text on image."
+            f"{FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "home_clean":
         return (
@@ -535,7 +549,7 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: that fixture before cleaning."
             " RIGHT: the same fixture after cleaning."
             " UNCHANGED: the bottle shape."
-            " No text on image."
+            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if body_scrub:
         return (
@@ -545,12 +559,14 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: dull body skin."
             " RIGHT: the same body skin smoother."
             " UNCHANGED: the package shape."
-            " No text on image."
+            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     return (
-        "ONE photo of the attached product being used. "
+        "ONE photo with two states of the same subject. "
+        "LEFT: before this product is used. "
+        "RIGHT: the same subject after this product is used. "
         "The product matches the reference shape and colors. "
-        "No text on image."
+        f"{FRAME4_BENEFIT_TEXT_EN}"
     )
 
 
@@ -633,7 +649,8 @@ def _build_frame4_isolated_prompt(shot: dict, plan: dict, *, attach_reference: b
         parts.append(style_lock)
     design = (plan.get("listing_design_system_en") or "").strip()
     if design:
-        parts.append("Same campaign background as the set. No marketing type on this frame.")
+        parts.append("Same campaign background as the set.")
+    parts.append(FRAME4_BENEFIT_TEXT_EN)
     full = f"{_core_function_prefix(plan, shot)} " + " ".join(parts)
     if not _frame4_prompt_is_single_subject(zone, full):
         full = clean
@@ -1072,8 +1089,8 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
             and (plan.get("plan_template") or "") == "tk_mx_ecommerce_9"
         ):
             parts.append(
-                "Frame type: TK INDEX 4 — mandatory before→after use transformation in ONE photo "
-                "(visual contrast ONLY — zero overlay marketing text; no antes/después comparison labels)."
+                "Frame type: TK INDEX 4 — mandatory before→after use transformation in ONE photo. "
+                "A short benefit caption is allowed. No antes/después comparison labels."
             )
             auth4 = (shot.get("frame4_authoritative_en") or "").strip()
             if not auth4:
@@ -1523,7 +1540,7 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
         shot_idx = 0
     skip_marketing_text = (
         role == "white_bg_catalog"
-        or shot_idx in (2, 4)
+        or shot_idx == 2
         or is_white_catalog
     )
 
