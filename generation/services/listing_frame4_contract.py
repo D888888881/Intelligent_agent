@@ -83,6 +83,7 @@ def infer_zone_from_proven_listing_copy(plan: dict) -> str | None:
         DEODORANT_KW,
         HAIR_STRONG_KW,
         NOT_BODY_WASH_KW,
+        is_callus_care,
         is_facial_exfoliation,
     )
 
@@ -123,6 +124,8 @@ def infer_zone_from_proven_listing_copy(plan: dict) -> str | None:
         return "body_bath"
     if hair:
         return "hair"
+    if is_callus_care(blob):
+        return "callus_care"
     if is_facial_exfoliation(blob):
         return "skin_face"
     return None
@@ -160,10 +163,10 @@ def apply_frame4_comparison_contract(plan: dict) -> dict:
         shot["product_usage_frame_lock_en"] = plan["frame4_comparison_contract_en"]
         shot["conversion_visual_lock_en"] = plan["frame4_comparison_contract_en"]
         shot["transformation_story_lock"] = plan["frame4_comparison_contract_en"]
-        shot["frame4_no_text_lock_en"] = (
-            "INDEX 4 TEXT — One short benefit headline is allowed. "
-            "Forbidden: antes, después, before, after, 使用前, 使用后, and stage labels."
-        )
+        from generation.services.listing_copy_language import frame4_caption_lock_en
+
+        headline = (shot.get("headline_es") or shot.get("assigned_primary_message_es") or "").strip()
+        shot["frame4_no_text_lock_en"] = frame4_caption_lock_en(plan, headline)
         shot.pop("frame4_content_lock", None)
         shot.pop("frame4_efficacy_anchor_en", None)
         shot.pop("prompt_en", None)

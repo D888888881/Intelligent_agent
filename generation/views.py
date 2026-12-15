@@ -447,6 +447,47 @@ class GenerationRetrategyView(APIView):
         )
 
 
+class GenerationFunctionProfileEditView(APIView):
+    """策划确认阶段：手动修改产品功能理解。"""
+
+    def post(self, request, job_id):
+        job = get_object_or_404(GenerationJob, pk=job_id, user=request.user)
+        edits = request.data.get("edits")
+        if not isinstance(edits, dict):
+            edits = {
+                key: request.data.get(key)
+                for key in (
+                    "identity_name",
+                    "category_l2",
+                    "form",
+                    "core_job",
+                    "mechanism",
+                    "frame4_zh",
+                    "image_direction",
+                    "clarifying_question",
+                    "inferred_selling_points",
+                    "on_image_claims_es",
+                    "on_image_claims_pt",
+                )
+                if key in request.data
+            }
+        try:
+            from generation.services.function_profile_edit import save_function_profile_edits
+
+            plan = save_function_profile_edits(job, edits)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        job.refresh_from_db()
+        profile = ((job.plan_json or {}).get("product_analysis") or {}).get("product_function_profile") or {}
+        return Response(
+            {
+                "job": GenerationJobSerializer(job, context={"request": request}).data,
+                "planning_summary": plan.get("planning_summary") or "",
+                "product_function_profile": profile,
+            }
+        )
+
+
 class SlotRefineCreateView(APIView):
     """对套图某一槽位发起修复（商品原图 + 当前成图双参考）。"""
 

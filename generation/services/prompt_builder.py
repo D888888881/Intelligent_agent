@@ -25,6 +25,24 @@ FRAME4_BENEFIT_TEXT_EN = (
     "and arrows with comparison words."
 )
 
+
+def _frame4_benefit_text(plan: dict, shot: dict | None = None) -> str:
+    from generation.services.listing_copy_language import (
+        frame4_caption_lock_en,
+        localize_on_image_line,
+        on_image_language_lock_clause,
+    )
+
+    shot = shot or {}
+    headline = localize_on_image_line(
+        (shot.get("headline_es") or shot.get("assigned_primary_message_es") or "").strip(),
+        plan,
+    )
+    lock = (shot.get("frame4_no_text_lock_en") or "").strip()
+    if "«" in lock and headline and headline in lock:
+        return f"{lock} {on_image_language_lock_clause(plan)}"
+    return f"{frame4_caption_lock_en(plan, headline)} {on_image_language_lock_clause(plan)}"
+
 FRAME4_PRIORITY_GOAL_EN = (
     "FRAME 4 PRIMARY GOAL — One photograph: unmistakable BEFORE→AFTER on the SAME efficacy as packaging "
     "and hero/frame-3 Spanish benefits (product_efficacy_anchor_en + frame4_authoritative_en). "
@@ -73,15 +91,12 @@ def _core_function_prefix(plan: dict, shot: dict) -> str:
         from generation.services.listing_copy_language import localize_on_image_line, on_image_language_label
 
         headline = localize_on_image_line(headline, plan)[:56]
-        lang = on_image_language_label(plan)
+        lang = on_image_language_label(plan) or "the language named in the user prompt"
         if idx == 4:
-            return (
-                f"{line} THIS FRAME BENEFIT CAPTION in {lang} — «{headline}» only. "
-                f"{FRAME4_BENEFIT_TEXT_EN}"
-            )
+            return f"{line} {_frame4_benefit_text(plan, shot)}"
         return f"{line} THIS FRAME SELLING POINT in {lang} — «{headline}» only."
     if idx == 4:
-        return f"{line} {FRAME4_BENEFIT_TEXT_EN}"
+        return f"{line} {_frame4_benefit_text(plan, shot)}"
     return line
 
 
@@ -201,6 +216,7 @@ def _listing_visual_cohesion_early_block(shot: dict, plan: dict) -> str:
         "listing_design_system_en",
         "listing_unified_palette_en",
         "listing_background_variety_policy_en",
+        "creative_intelligence_mandate_en",
         "creative_set_cohesion_en",
         "creative_color_system_lock_en",
         "creative_scene_family_lock_en",
@@ -386,23 +402,9 @@ def _build_duty_frame_prompt(shot: dict, plan: dict) -> str:
             "The background stays quiet. Polished commercial light, not a plain diagram and not a white catalog. "
             f"{anchor}"
         )
-    ings = analysis.get("key_ingredients") or analysis.get("ingredients") or []
-    if isinstance(ings, str):
-        ings = [ings]
-    names = [str(item).strip() for item in ings if str(item).strip()][:6]
-    subject = (
-        "; ".join(names)
-        if names
-        else "the product's visible material: gel, foam, oil, powder, or the pieces it is made from"
-    )
-    return (
-        "INGREDIENT FRAME — Ingredients and textures occupy about three quarters of the picture. "
-        f"Show: {subject}. "
-        "Arrange them as a refined still life, large and overlapping, with soft studio light and rich texture. "
-        "No product package, no person, and no usage steps. "
-        f"A small label, if any, is in {lang} and names only what is visible. "
-        f"{anchor}"
-    )
+    from generation.services.visual_impact_direction import build_ingredient_isolated_prompt
+
+    return f"{build_ingredient_isolated_prompt(plan, shot)} Labels in {lang} only. {anchor}"
 
 
 def _build_frame2_variant_lineup_prompt(plan: dict) -> str:
@@ -432,13 +434,14 @@ _FRAME4_SIGNATURES: dict[str, tuple[str, ...]] = {
     "nail_fungus": ("nail plate",),
     "oral": ("teeth",),
     "skin_face": ("facial skin",),
+    "callus_care": ("heel", "callus", "palm"),
     "wearable": ("scarf",),
     "body_hand": ("lotion",),
 }
 
 
 def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body_scrub: bool = False) -> str:
-    """第 4 张只允许一个对比主体。"""
+    """第 4 张只允许一个对比主体（字幕语言由 _frame4_benefit_text 单独锁定）。"""
     if zone == "hair":
         spray_line = " The nozzle points at the hair." if spray else ""
         return (
@@ -449,7 +452,6 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " RIGHT: the same hair smooth and shiny."
             " UNCHANGED: the package shape."
             f"{spray_line}"
-            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "body_bath":
         return (
@@ -458,7 +460,6 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: dull body skin."
             " RIGHT: the same skin with cleansing foam."
             " UNCHANGED: the wall, the tiles, the floor, and the bottle shape."
-            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "hand_wash":
         return (
@@ -467,7 +468,6 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: many small germ specks on the hands."
             " RIGHT: the same hands with those specks gone."
             " UNCHANGED: the bottle shape."
-            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "nail_fungus":
         return (
@@ -476,7 +476,6 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: a yellowed stained nail."
             " RIGHT: the same nail looking clearer and more cared for."
             " UNCHANGED: the package shape."
-            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "body_deo":
         return (
@@ -485,7 +484,6 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: the underarm before use."
             " RIGHT: the same underarm after the product is applied."
             " UNCHANGED: the package shape."
-            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "wearable":
         return (
@@ -494,7 +492,15 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: the outfit without the scarf."
             " RIGHT: the same outfit wearing this scarf."
             " UNCHANGED: the package colors and the person's hair."
-            f" {FRAME4_BENEFIT_TEXT_EN}"
+        )
+    if zone == "callus_care":
+        return (
+            "ONE photo of the attached callus file."
+            " COMPARISON SUBJECT: a heel, sole, or palm."
+            " LEFT: thick rough callused skin on that foot or hand area."
+            " RIGHT: the same area smoother after filing."
+            " The device is visible."
+            " FORBIDDEN: face, cheeks, forehead."
         )
     if zone == "skin_face":
         if exfoliation:
@@ -505,7 +511,6 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
                 " LEFT: dull facial skin."
                 " RIGHT: the same face smoother and more luminous."
                 " UNCHANGED: the package shape."
-                f" {FRAME4_BENEFIT_TEXT_EN}"
             )
         return (
             "ONE photo of the attached product."
@@ -513,7 +518,6 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: dull facial skin."
             " RIGHT: the same facial skin looking fresher."
             " UNCHANGED: the package shape."
-            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "oral":
         return (
@@ -522,7 +526,6 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: dull teeth."
             " RIGHT: the same teeth looking cleaner."
             " UNCHANGED: the package shape."
-            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "body_hand":
         return (
@@ -531,7 +534,6 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: dry skin."
             " RIGHT: the same skin looking softer."
             " UNCHANGED: the package shape."
-            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if zone == "handheld_tool":
         return (
@@ -539,8 +541,7 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             "COMPARISON SUBJECT: the workpiece. "
             "LEFT: the piece is unfinished. "
             "RIGHT: the same piece is finished. "
-            "The worker's hand holds this tool on the workpiece. "
-            f"{FRAME4_BENEFIT_TEXT_EN}"
+            "The worker's hand holds this tool on the workpiece."
         )
     if zone == "home_clean":
         return (
@@ -549,7 +550,6 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: that fixture before cleaning."
             " RIGHT: the same fixture after cleaning."
             " UNCHANGED: the bottle shape."
-            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     if body_scrub:
         return (
@@ -559,14 +559,12 @@ def _frame4_card_text(zone: str, *, spray: bool, exfoliation: bool = False, body
             " LEFT: dull body skin."
             " RIGHT: the same body skin smoother."
             " UNCHANGED: the package shape."
-            f" {FRAME4_BENEFIT_TEXT_EN}"
         )
     return (
         "ONE photo with two states of the same subject. "
         "LEFT: before this product is used. "
         "RIGHT: the same subject after this product is used. "
-        "The product matches the reference shape and colors. "
-        f"{FRAME4_BENEFIT_TEXT_EN}"
+        "The product matches the reference shape and colors."
     )
 
 
@@ -640,8 +638,10 @@ def _build_frame4_isolated_prompt(shot: dict, plan: dict, *, attach_reference: b
         shape = (
             " PACKAGE SHAPE LOCK — Copy the reference package outline, cap, label, colors, and proportions."
         )
-    clean = f"{FRAME4_COMPARISON_LEAD}{_core_function_prefix(plan, shot)} {card}{shape}"
-    parts = [FRAME4_COMPARISON_LEAD, card]
+    # 图四独立 prompt 容易因英文艺术指导而自编英语字幕：这里强制写入指定语言原文
+    caption = _frame4_benefit_text(plan, shot)
+    clean = f"{FRAME4_COMPARISON_LEAD}{_core_function_prefix(plan, shot)} {card} {caption}{shape}"
+    parts = [FRAME4_COMPARISON_LEAD, card, caption]
     if shape:
         parts.append(shape.strip())
     style_lock = (plan.get("listing_style_lock_en") or "").strip()
@@ -650,7 +650,6 @@ def _build_frame4_isolated_prompt(shot: dict, plan: dict, *, attach_reference: b
     design = (plan.get("listing_design_system_en") or "").strip()
     if design:
         parts.append("Same campaign background as the set.")
-    parts.append(FRAME4_BENEFIT_TEXT_EN)
     full = f"{_core_function_prefix(plan, shot)} " + " ".join(parts)
     if not _frame4_prompt_is_single_subject(zone, full):
         full = clean
@@ -678,8 +677,13 @@ def _guard_contact_prompt(zone: str, text: str, clean: str) -> str:
 
 
 def _frame6_contact_prompt(shot: dict, plan: dict) -> str:
-    """图6：除臭只写腋下，面部护肤只写脸。精华质地不决定涂抹位置。"""
-    from generation.services.product_usage_semantics import reconcile_application_zone
+    """图6：除臭只写腋下，面部护肤只写脸，角质打磨只写手脚。"""
+    from generation.services.product_usage_semantics import (
+        is_body_scrub,
+        is_callus_care,
+        is_facial_exfoliation,
+        reconcile_application_zone,
+    )
 
     analysis = dict(plan.get("product_analysis") or {})
     user = (plan.get("user_prompt") or plan.get("subject_lock") or "")[:800]
@@ -687,6 +691,21 @@ def _frame6_contact_prompt(shot: dict, plan: dict) -> str:
     from generation.services.listing_copy_language import is_portuguese_listing, localize_on_image_line
 
     headline = localize_on_image_line((shot.get("headline_es") or "").strip(), plan)[:56]
+    evidence = " ".join(
+        [
+            " ".join(
+                str(analysis.get(k) or "")
+                for k in (
+                    "label_text_exact",
+                    "product_name_en",
+                    "product_name_es",
+                    "primary_function",
+                )
+            ),
+            " ".join(str(x) for x in (analysis.get("spanish_headlines") or [])[:8]),
+            user,
+        ]
+    )
     if zone == "body_deo":
         if not headline or not any(
             w in headline.lower()
@@ -698,17 +717,15 @@ def _frame6_contact_prompt(shot: dict, plan: dict) -> str:
             "Raised arm. The product touches the underarm. "
             "No other benefit line."
         )
-    elif zone == "generic":
-        from generation.services.product_usage_semantics import is_body_scrub
-
-        evidence = " ".join(
-            [
-                str(analysis.get("label_text_exact") or ""),
-                str(analysis.get("product_name_en") or ""),
-                str(analysis.get("primary_function") or ""),
-                user,
-            ]
+    elif zone == "callus_care" or is_callus_care(evidence):
+        if not headline:
+            headline = "Pés mais suaves" if is_portuguese_listing(plan) else "Pies más suaves"
+        card = (
+            "ONE photo. This device files hard skin on a heel, sole, or palm. "
+            "FORBIDDEN: face, cheeks, forehead. "
+            "No other benefit line."
         )
+    elif zone == "generic":
         headline = ""
         if is_body_scrub(evidence):
             card = (
@@ -722,40 +739,62 @@ def _frame6_contact_prompt(shot: dict, plan: dict) -> str:
                 "Show that product's own result. "
                 "The headline copies one claim printed on the package."
             )
-    else:
-        from generation.services.product_usage_semantics import is_facial_exfoliation
-
-        evidence = " ".join(
-            [
-                " ".join(str(analysis.get(k) or "") for k in (
-                    "label_text_exact",
-                    "product_name_en",
-                    "product_name_es",
-                    "primary_function",
-                )),
-                " ".join(str(x) for x in (analysis.get("spanish_headlines") or [])[:8]),
-                user,
-            ]
+    elif is_facial_exfoliation(evidence):
+        card = (
+            "ONE photo. The action is gentle exfoliation on the face. "
+            "The product touches facial skin. "
+            "The result is smoother, more luminous skin. "
+            "No other benefit line."
         )
-        if is_facial_exfoliation(evidence):
-            card = (
-                "ONE photo. The action is gentle exfoliation on the face. "
-                "The product touches facial skin. "
-                "The result is smoother, more luminous skin. "
-                "No other benefit line."
-            )
-        else:
-            if not headline:
-                headline = "Cuidado no rosto" if is_portuguese_listing(plan) else "Cuidado en el rostro"
-            card = (
-                "ONE photo of this skincare product on the face. "
-                "The product touches facial skin. "
-                "No other benefit line."
-            )
+    else:
+        if not headline:
+            headline = "Cuidado no rosto" if is_portuguese_listing(plan) else "Cuidado en el rostro"
+        card = (
+            "ONE photo of this skincare product on the face. "
+            "The product touches facial skin. "
+            "No other benefit line."
+        )
     shot_for_prefix = dict(shot)
     shot_for_prefix["headline_es"] = headline
     clean = f"{_core_function_prefix(plan, shot_for_prefix)} {card}"
     return _guard_contact_prompt(zone, clean, clean)
+
+
+def _build_user_brief_direct_prompt(shot: dict, plan: dict, *, attach_reference: bool = False) -> str:
+    from generation.services.listing_copy_language import on_image_language_lock_clause
+    from generation.services.product_sku_guard import build_sku_anchor_block
+
+    parts: list[str] = []
+    brief = (shot.get("prompt_en") or "").strip()
+    if brief:
+        parts.append(brief)
+    else:
+        theme = (shot.get("intent_zh") or "")[:200]
+        parts.append(
+            f"USER-BRIEF DIRECT — Frame {shot.get('index')}: follow the user prompt theme «{theme}»."
+        )
+    parts.append(
+        "Frame contract: user_brief_direct — one independent photo; no collage/grid; "
+        "do NOT apply TikTok/Amazon fixed frame roles."
+    )
+    parts.append(plan.get("on_image_language_lock_en") or on_image_language_lock_clause(plan))
+    if attach_reference:
+        anchor = build_sku_anchor_block(plan, shot)
+        if anchor:
+            parts.append(anchor[:500])
+        parts.append(
+            "REFERENCE — Lock product identity (shape, colors, structure) from the attached product photo(s)."
+        )
+    headline = (shot.get("headline_es") or "").strip()
+    if headline:
+        from generation.services.listing_copy_language import on_image_language_label
+
+        lang = on_image_language_label(plan) or "the language named in the user prompt"
+        parts.append(f"On-image {lang} headline if this frame uses marketing text: «{headline}».")
+    neg = (shot.get("negative_extra") or plan.get("negative_prompt") or "").strip()
+    if neg:
+        parts.append(f"Avoid: {neg}")
+    return " ".join(p for p in parts if p)
 
 
 def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bool = False) -> str:
@@ -765,6 +804,8 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
         _gate_idx = 0
     _gate_role = (shot.get("role") or "").strip()
     _gate_tpl = (plan.get("plan_template") or "").strip()
+    if _gate_tpl == "user_brief_direct":
+        return _build_user_brief_direct_prompt(shot, plan, attach_reference=attach_reference)
     if _gate_role == "white_bg_catalog" or (_gate_tpl == "tk_mx_ecommerce_9" and _gate_idx == 2):
         if _gate_idx == 2 and _listing_variant_count(plan) > 1:
             return _build_frame2_variant_lineup_prompt(plan)
@@ -775,6 +816,19 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
             _duty = "ingredient_composition"
     if _duty in ("usage_steps", "core_functions", "ingredient_composition"):
         return _build_duty_frame_prompt(shot, plan)
+    # 材质图：主体是纹理，短提示前置
+    if (
+        _gate_idx in (3, 5)
+        and (shot.get("frame3_variant") or shot.get("layout_subtype") or "") == "product_detail_macro"
+    ):
+        from generation.services.visual_impact_direction import build_material_isolated_prompt
+
+        return build_material_isolated_prompt(plan, shot)
+    hero_lead = ""
+    if _gate_role == "hero_hook" or (_gate_tpl == "tk_mx_ecommerce_9" and _gate_idx == 1):
+        from generation.services.visual_impact_direction import build_hero_isolated_lead
+
+        hero_lead = build_hero_isolated_lead(plan, shot)
     if _gate_idx == 4:
         from generation.services.tool_product_scene import is_handheld_tool
 
@@ -791,12 +845,15 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
             plan.get("product_analysis") or {},
             (plan.get("user_prompt") or plan.get("subject_lock") or "")[:800],
         )
-        if _zone6 in ("body_deo", "skin_face", "generic"):
+        if _zone6 in ("body_deo", "skin_face", "callus_care", "generic"):
             return _frame6_contact_prompt(shot, plan)
     if _gate_idx == 2 and _listing_variant_count(plan) > 1:
         return _build_frame2_variant_lineup_prompt(plan)
 
-    parts: list[str] = [_core_function_prefix(plan, shot)]
+    parts: list[str] = []
+    if hero_lead:
+        parts.append(hero_lead)
+    parts.append(_core_function_prefix(plan, shot))
     style_lock = (plan.get("listing_style_lock_en") or shot.get("set_style_lock_en") or "").strip()
     if style_lock and (plan.get("plan_template") or "") in ("tk_mx_ecommerce_9", "amazon_listing_7"):
         parts.append(style_lock)
@@ -1053,7 +1110,9 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
     is_amazon = tpl == "amazon_listing_7"
 
     role = (shot.get("role") or "").strip()
-    lang = (plan.get("on_image_language") or "Spanish (Mexico)").strip()
+    from generation.services.listing_copy_language import on_image_language_label
+
+    lang = on_image_language_label(plan) or "the language named in the user prompt"
     if role == "white_bg_catalog":
         if is_amazon and shot_idx == 1:
             parts.append(
@@ -1436,7 +1495,9 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
         "frame9_content_lock",
         "conversion_story_lock",
         "set_cohesion_lock_en",
+        "creative_visual_task_en",
         "hero_sku_mandatory_en",
+        "correct_usage_lock_en",
         "frame4_efficacy_anchor_en",
         "conversion_visual_lock_en",
         "human_cast_mandatory_en",
@@ -1553,7 +1614,10 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
             portuguese_intro,
         )
 
-        lang = on_image_language_label(plan)
+        from generation.services.listing_copy_language import on_image_language_lock_clause
+
+        lang = on_image_language_label(plan) or "the language named in the user prompt"
+        parts.append(plan.get("on_image_language_lock_en") or on_image_language_lock_clause(plan))
         headline_es = localize_on_image_line((shot.get("headline_es") or "").strip(), plan)
         subhead_es = localize_on_image_line((shot.get("subhead_es") or "").strip(), plan)
         icon_bullets = shot.get("icon_bullets_es") or []
@@ -1567,6 +1631,11 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
         if is_portuguese_listing(plan):
             parts.append(
                 "ON-IMAGE LANGUAGE — every marketing line is Brazilian Portuguese (português do Brasil)."
+            )
+        else:
+            parts.append(
+                f"ON-IMAGE LANGUAGE — every marketing line is {lang} only; "
+                "do not mix Chinese, Japanese, Indonesian, or any second marketing language."
             )
         if headline_es and not _placeholder_on_image(headline_es) and not _generic_selling_line(headline_es):
             parts.append(
@@ -1738,6 +1807,9 @@ def build_moderation_fallback_prompt(shot: dict, plan: dict, *, with_reference: 
 def shot_uses_reference(shot: dict, plan: dict) -> bool:
     if plan.get("plan_template") == "reference_guided":
         return bool(shot.get("reference_attachment_indices"))
+    if plan.get("plan_template") == "user_brief_direct":
+        mode = (shot.get("reference_mode") or plan.get("default_reference_mode") or "identity").lower()
+        return mode not in ("none", "false", "no", "0")
     mode = (shot.get("reference_mode") or plan.get("default_reference_mode") or "identity").lower()
     if mode in ("none", "false", "no", "0"):
         return False

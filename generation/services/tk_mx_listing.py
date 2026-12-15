@@ -55,20 +55,21 @@ EASE_OBJECTION_TIKTOK_SOCIAL_PROOF = (
 
 HERO_VISUAL_IMPACT_EN = (
     "HERO SCROLL-STOPPER — Index 1 must WIN the TikTok feed thumbnail at ~120px: "
-    "high contrast, strong color accent in background, cinematic depth (foreground product vs blurred scene), "
-    "directional key light + rim light on SKU, dynamic asymmetry — NOT centered flat packshot, NOT dull catalog. "
-    "Product occupies 40–52% of frame with bold 35–50° hero angle showing depth, material, and structure."
+    "high contrast, strong color accent, cinematic depth, directional key + rim light, dynamic asymmetry — "
+    "NOT centered flat packshot, NOT dull catalog. "
+    "Product occupies 55–70% of frame with bold 35–50° hero angle showing depth, material, and structure. "
+    "Copy panel is secondary (~20–25%), never larger than the product hit."
 )
 
 HERO_LAYERED_MX_COMPOSITION = (
     "HERO LISTING IMAGE (INDEX 1 ONLY) — TikTok Shop México layered scroll-stopper (NOT white seamless). "
     f"{HERO_VISUAL_IMPACT_EN} "
-    "Three layers: (1) BACKGROUND — vivid Mexican lifestyle scene or color-accent environment, "
-    "bright natural light, shallow DOF bokeh, authentic context that pops on mobile. "
+    "Three layers: (1) BACKGROUND — vivid color-accent stage or lightly suggested lifestyle with shallow DOF; "
+    "must pop on mobile without swallowing the SKU. "
     "(2) FOREGROUND PRODUCT — dominant hero SKU with commercial clarity, soft grounding shadow; "
     "background color grade MUST match the locked listing palette/temperature used on frames 3–9. "
-    "(3) INFO PANEL — a large Spanish block covering about one third: bold headline, a two-line introduction, "
-    "and three proof lines about the same benefit. Type is big enough to read on a phone. "
+    "(3) INFO PANEL — a compact Spanish block (~20–25%): bold headline, a two-line introduction, "
+    "and three short proof lines about the same benefit. Type stays readable on a phone but secondary to the visual. "
     "If human present: hands/partial only; face must NOT overpower product. "
     "No collage, no nine-grid, no Chinese text, no exaggerated medical claims."
 )
@@ -342,7 +343,12 @@ def apply_tk_mx_listing_plan(plan: dict) -> dict:
             if zone_requires_model(zone):
                 shot.setdefault("human_cast_mandatory", True)
                 if (shot.get("human_cast_mode") or "").lower() in ("none", ""):
-                    shot["human_cast_mode"] = "full" if zone == "body_bath" else "face"
+                    if zone == "body_bath":
+                        shot["human_cast_mode"] = "full"
+                    elif zone == "callus_care":
+                        shot["human_cast_mode"] = "hands"
+                    else:
+                        shot["human_cast_mode"] = "face"
             else:
                 shot["human_cast_mandatory"] = False
                 shot["human_cast_mode"] = "none"
@@ -355,7 +361,9 @@ def apply_tk_mx_listing_plan(plan: dict) -> dict:
                     if existing_comp
                     else TRUST_QUALITY_REAL_LIFE_MX
                 )
-            shot.setdefault("human_cast_mode", "face")
+            analysis6 = plan.get("product_analysis") or {}
+            zone6 = (analysis6.get("application_zone") or "").strip()
+            shot.setdefault("human_cast_mode", "hands" if zone6 == "callus_care" else "face")
 
         if role == "ease_objection" or idx == 7:
             existing_comp = (shot.get("composition_mandate") or "").strip()
@@ -365,7 +373,9 @@ def apply_tk_mx_listing_plan(plan: dict) -> dict:
                     if existing_comp
                     else EASE_OBJECTION_TIKTOK_SOCIAL_PROOF
                 )
-            shot["human_cast_mode"] = "full"
+            analysis7 = plan.get("product_analysis") or {}
+            zone7 = (analysis7.get("application_zone") or "").strip()
+            shot["human_cast_mode"] = "hands" if zone7 == "callus_care" else "full"
             shot["human_cast_mandatory"] = True
 
         subtype = (shot.get("layout_subtype") or brief.get("layout_subtype") or "").strip()
@@ -452,6 +462,16 @@ def format_step1_preview_markdown(plan: dict) -> str:
     if brief:
         lines.append(brief)
         lines.append("")
+    hero_prev = (plan.get("hero_impact_preview_zh") or "").strip()
+    if hero_prev:
+        lines.append(f"【首图视觉冲击】\n- {hero_prev}")
+        lines.append("")
+    from generation.services.correct_usage_contract import format_usage_preview_markdown
+
+    usage_block = format_usage_preview_markdown(plan)
+    if usage_block:
+        lines.append(usage_block)
+        lines.append("")
     from generation.services.creative_engine.preview_zh import format_creative_preview_markdown
 
     creative_block = format_creative_preview_markdown(plan)
@@ -474,6 +494,8 @@ def format_step1_preview_markdown(plan: dict) -> str:
         lines.append(f"### 第 {idx} 张 · {role}")
         if shot.get("function_focus_zh"):
             lines.append(f"- 功能焦点：{shot['function_focus_zh']}")
+        if shot.get("creative_visual_task_zh"):
+            lines.append(f"- 创意任务：{shot['creative_visual_task_zh']}")
         if shot.get("action_master_zh") or shot.get("primary_action_id"):
             lines.append(
                 f"- 产品动作：{shot.get('action_master_zh') or shot.get('primary_action_id')}"

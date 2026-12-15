@@ -77,6 +77,15 @@ def apply_mandated_human_casts(plan: dict) -> dict:
                     MANDATED_HUMAN_BY_ROLE["ease_objection"][1],
                 ),
             )
+            contract = (plan.get("product_analysis") or {}).get("correct_usage") or {}
+            if isinstance(contract, dict) and contract.get("pose_en"):
+                lock = (
+                    "MANDATORY HUMAN — Real adult using this body-care device correctly: "
+                    f"{contract['pose_en']} "
+                    "Face or half-body visible. Product clearly in use. "
+                    "FORBIDDEN: plank, push-up, floor support, bodyweight on the device."
+                )
+                mode = "full"
             shot["human_cast_mode"] = mode
             shot["human_cast_mandatory"] = True
             shot["human_cast_mandatory_en"] = lock

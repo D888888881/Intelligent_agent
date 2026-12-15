@@ -26,17 +26,26 @@ PREVIEW_DIMENSION_KEYS = (
 
 
 def format_creative_preview_markdown(plan: dict) -> str:
+    from generation.services.creative_engine.intelligence import format_creative_intelligence_markdown
+
+    intel = format_creative_intelligence_markdown(plan)
     cid = (plan.get("creative_concept_id") or "").strip()
-    if not cid:
+    if not cid and not intel:
         return ""
 
     label = (plan.get("creative_concept_label_zh") or plan.get("creative_concept_id") or "").strip()
     dims = plan.get("creative_dimension_matrix") or {}
     lines = [
         "## 本套创意方向（确认生图前请先扫一眼）",
-        f"- **概念**：{label}（`{cid}`）",
-        f"- **站点**：{(plan.get('marketplace_label_zh') or plan.get('marketplace_id') or '—')}",
     ]
+    if intel:
+        lines.append(intel)
+        lines.append("")
+    if cid:
+        lines.append(f"- **概念包**：{label}（`{cid}`）")
+    lines.append(f"- **站点**：{(plan.get('marketplace_label_zh') or plan.get('marketplace_id') or '—')}")
+    if not cid:
+        return "\n".join(lines)
 
     pack = (plan.get("visual_batch_pack_name") or "").strip()
     if pack:

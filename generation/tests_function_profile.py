@@ -214,3 +214,63 @@ class ProductFunctionProfileTests(SimpleTestCase):
         )
         self.assertIn("fitted with this sofa cover", text)
         self.assertNotIn("plain hard chair", text)
+
+    def test_callus_grinder_locks_feet_hands_not_face(self):
+        from generation.services.product_usage_semantics import (
+            is_callus_care,
+            is_facial_exfoliation,
+            reconcile_application_zone,
+        )
+
+        prompt = "这是一个角质打磨机，用来打磨脚上或者手上的角质，帮我制作9张商品主图，不要拼图"
+        self.assertTrue(is_callus_care(prompt))
+        self.assertFalse(is_facial_exfoliation(prompt))
+        analysis = stamp_function_profile(
+            {
+                "label_text_exact": "Electric Callus Remover",
+                "visual_identity": "handheld electric file with a round grinding head",
+                "product_name_en": "callus grinder",
+            },
+            prompt,
+        )
+        profile = analysis["product_function_profile"]
+        self.assertEqual(profile["zone"], "callus_care")
+        self.assertTrue(profile["lock_zone"])
+        self.assertEqual(profile.get("contact_site_en"), "feet or hands only")
+        self.assertIn("禁止上脸", profile.get("core_job") or "")
+        self.assertEqual(analysis["application_zone"], "callus_care")
+        self.assertEqual(reconcile_application_zone(analysis, prompt), "callus_care")
+        card = profile.get("frame4_comparison_en") or ""
+        self.assertIn("heel", card.lower())
+        self.assertIn("FORBIDDEN: face", card)
+        self.assertNotIn("COMPARISON SUBJECT: the face", card)
+        from generation.services.prompt_builder import _build_frame4_isolated_prompt
+
+        text = _build_frame4_isolated_prompt(
+            {"index": 4, "role": "usp_primary"},
+            {
+                "product_analysis": analysis,
+                "user_prompt": prompt,
+                "plan_template": "tk_mx_ecommerce_9",
+            },
+        )
+        self.assertIn("heel", text.lower())
+        self.assertIn("FORBIDDEN", text)
+        self.assertNotIn("gentle exfoliation of the facial", text)
+
+    def test_bare_keratin_word_does_not_become_face_skincare(self):
+        from generation.services.product_usage_semantics import (
+            is_facial_exfoliation,
+            reconcile_application_zone,
+        )
+
+        self.assertFalse(is_facial_exfoliation("去角质 角质护理"))
+        self.assertTrue(is_facial_exfoliation("面部去角质 脸部焕肤"))
+        analysis = {
+            "label_text_exact": "角质打磨机",
+            "product_name_en": "keratin grinder",
+        }
+        self.assertEqual(
+            reconcile_application_zone(analysis, "角质打磨机主图"),
+            "callus_care",
+        )

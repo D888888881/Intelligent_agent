@@ -44,14 +44,21 @@ def prepare_listing_plan_for_generation(plan: dict, *, job=None) -> dict:
     from generation.services.product_function_profile import stamp_function_profile
 
     analysis = dict(plan.get("product_analysis") or {})
+    user_prompt = ""
     if job is not None:
+        user_prompt = (getattr(job, "prompt", None) or "").strip()
         from generation.services.job_references import job_attachments
         from generation.services.product_usage_semantics import attach_package_hints
 
         analysis = attach_package_hints(analysis, job_attachments(job))
+    if not user_prompt:
+        user_prompt = plan.get("user_prompt") or plan.get("subject_lock") or ""
+    from generation.services.listing_copy_language import apply_prompt_on_image_language
+
+    plan = apply_prompt_on_image_language(plan, user_prompt)
     plan["product_analysis"] = stamp_function_profile(
         analysis,
-        plan.get("user_prompt") or plan.get("subject_lock") or "",
+        user_prompt,
     )
     plan = ensure_listing_variation(plan)
     plan = apply_tk_mx_listing_plan(plan)
@@ -105,8 +112,14 @@ def prepare_listing_plan_for_generation(plan: dict, *, job=None) -> dict:
 
     plan = apply_tool_scene_locks(plan)
     from generation.services.product_function_profile import bind_profile_to_shots, enforce_profile_sku
+    from generation.services.creative_engine.intelligence import apply_creative_intelligence
+    from generation.services.correct_usage_contract import apply_correct_usage_contract
+    from generation.services.visual_impact_direction import apply_visual_impact_direction
 
     plan = enforce_profile_sku(plan)
     plan = bind_profile_to_shots(plan)
+    plan = apply_creative_intelligence(plan)
+    plan = apply_visual_impact_direction(plan)
+    plan = apply_correct_usage_contract(plan)
     plan["listing_generation_enforced"] = True
     return plan

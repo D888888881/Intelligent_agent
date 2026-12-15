@@ -77,10 +77,39 @@ SKIN_FACE_KW = re.compile(
     r"洁面(?!发)|精华(?!发)|面霜|护肤|facial(?!\s*hair)",
     re.I,
 )
-FACE_EXFOL_KW = re.compile(
-    r"exfoli|cutis|piel\s+radiante|去角质|角质",
+# 去角质动作词：不能单独推出「上脸」
+EXFOL_ACTION_KW = re.compile(
+    r"exfoli|peeling|去角质|角质|死皮|硬皮|callus|callous|hard\s*skin",
     re.I,
 )
+# 明确面部部位；面部去角质必须命中这里或面部护肤品类词
+FACE_SITE_KW = re.compile(
+    r"facial|cheek|forehead|face\s*skin|complexion|cutis|rostro|cara|"
+    r"面部|脸颊|脸部|脸上|额头|面膜|洁面(?!发)",
+    re.I,
+)
+FOOT_HAND_SITE_KW = re.compile(
+    r"\bfeet?\b|\bfoot\b|heel|sole|palm|hands?|"
+    r"脚|足|脚跟|足跟|脚底|脚掌|脚后跟|手掌|手背|手上|脚上|手足|"
+    r"pies?|tal[oó]n|planta|manos?",
+    re.I,
+)
+CALLUS_CARE_KW = re.compile(
+    r"角质打磨|打磨角质|磨脚|修脚|去死皮|去茧|足部护理|脚皮|脚跟护理|"
+    r"电动磨脚|磨皮机|磨脚器|手足角质|"
+    r"callus\s*(?:remover|file|grinder)|electric\s*foot|foot\s*file|heel\s*file|"
+    r"pedicure\s*(?:tool|file|device)|dead\s*skin\s*(?:remover|file)|"
+    r"quitacallos|lima\s*(?:de\s*)?(?:pies|tal[oó]n)|amolador\s*de\s*callos",
+    re.I,
+)
+BODY_CARE_DEVICE_KW = re.compile(
+    r"筋膜环|震脂|塑性震|筋膜枪|按摩枪|筋膜按摩|震动按摩|振动按摩|"
+    r"fascia\s*ring|massage\s*gun|percussion\s*massager|"
+    r"vibration\s*(?:fascia|massage|ring)|body\s*sculpt(?:ing)?\s*(?:ring|gun|device)",
+    re.I,
+)
+# 兼容旧名：裸「角质」不再等于面部
+FACE_EXFOL_KW = EXFOL_ACTION_KW
 BODY_SCRUB_KW = re.compile(
     r"corporal|body\s*scrub|身体磨砂|磨砂沐浴",
     re.I,
@@ -97,21 +126,66 @@ HOME_CLEAN_KW = re.compile(
 )
 
 ZONES_REQUIRE_MODEL: frozenset[str] = frozenset(
-    {"hair", "body_bath", "oral", "skin_face", "body_hand", "body_deo", "nail_fungus", "hand_wash"}
+    {
+        "hair",
+        "body_bath",
+        "oral",
+        "skin_face",
+        "body_hand",
+        "body_deo",
+        "nail_fungus",
+        "hand_wash",
+        "callus_care",
+        "body_care_device",
+    }
 )
 
 
-def is_facial_exfoliation(text: str) -> bool:
-    """去角质且部位是脸。身体磨砂和除臭不走这条。"""
+def is_body_care_device(text: str) -> bool:
+    return bool(BODY_CARE_DEVICE_KW.search(text or ""))
+
+
+def is_callus_care(text: str) -> bool:
+    """手脚角质/硬皮打磨。功效词「角质」不等于上脸。"""
     blob = text or ""
-    if BODY_SCRUB_KW.search(blob) or DEODORANT_KW.search(blob):
+    if not blob.strip():
         return False
-    return bool(FACE_EXFOL_KW.search(blob))
+    face = bool(FACE_SITE_KW.search(blob) or SKIN_FACE_KW.search(blob))
+    foot_hand = bool(FOOT_HAND_SITE_KW.search(blob))
+    if face and not foot_hand:
+        return False
+    if CALLUS_CARE_KW.search(blob):
+        return True
+    has_exfol = bool(EXFOL_ACTION_KW.search(blob))
+    has_device = bool(
+        re.search(
+            r"打磨|磨脚|磨皮|file|grinder|sander|lima|remover|打磨机|磨砂机",
+            blob,
+            re.I,
+        )
+    )
+    if has_exfol and foot_hand:
+        return True
+    # 「角质打磨机」：有动作+器械，又没有明确面部词
+    if has_exfol and has_device and not face:
+        return True
+    return False
+
+
+def is_facial_exfoliation(text: str) -> bool:
+    """去角质且部位是脸。手脚硬皮打磨、身体磨砂、除臭不走这条。"""
+    blob = text or ""
+    if is_callus_care(blob) or BODY_SCRUB_KW.search(blob) or DEODORANT_KW.search(blob):
+        return False
+    if not EXFOL_ACTION_KW.search(blob):
+        return False
+    # 必须有面部部位或面部护肤品类证据，不能只靠「角质」
+    return bool(FACE_SITE_KW.search(blob) or SKIN_FACE_KW.search(blob))
 
 
 def is_body_scrub(text: str) -> bool:
     blob = text or ""
-    if DEODORANT_KW.search(blob):
+    if DEODORANT_KW.search(blob) or is_callus_care(blob):
         return False
     return bool(BODY_SCRUB_KW.search(blob))
 
@@ -154,7 +228,8 @@ FRAME4_MODEL_MANDATE_BASE = (
     "FRAME 4 MODEL REQUIRED — A photorealistic person must appear showing the before→after "
     "transformation while using or right after using the hero SKU (same application zone). "
     "Single photograph with visible problem state vs improved state on the person — NOT product-only still life. "
-    "A short benefit caption is allowed. No antes/después comparison labels."
+    "A short benefit caption in the on-image language from the user prompt is allowed. "
+    "No antes/después comparison labels. Do not invent English captions unless English was requested."
 )
 
 FRAME4_MODEL_BY_ZONE: dict[str, str] = {
@@ -165,6 +240,14 @@ FRAME4_MODEL_BY_ZONE: dict[str, str] = {
     "body_bath": "Model in shower — dull dry skin vs smooth skin with foam lather; torso/shoulders visible; SKU on shelf.",
     "oral": "Model smile close-up — dull/yellowed teeth vs brighter smile; toothpaste SKU visible.",
     "skin_face": "Model face — tired dull skin vs glowing hydrated skin; skincare SKU on vanity.",
+    "callus_care": (
+        "Hands or feet only — rough callused heel/palm vs smoother skin after filing; "
+        "electric callus device visible; FORBIDDEN face, cheeks, forehead."
+    ),
+    "body_care_device": (
+        "Adult sits or stands — dual-hand grip, device pressed to soft tissue; "
+        "FORBIDDEN plank, push-up, floor support, bodyweight on the device."
+    ),
     "body_hand": "Model hands/forearms — dry rough skin vs soft moisturized skin; lotion SKU visible.",
     "hand_wash": (
         "Close-up of the SAME hands. LEFT: many small visible germ specks on the skin. "
@@ -257,6 +340,65 @@ ZONE_PROFILES: dict[str, dict] = {
         "in_use_en": "Applying to face skin zones — cheeks, forehead — not hair.",
         "forbidden_en": "applying to hair or teeth",
         "frame4_split_en": "Zone FACE — dull tired facial skin vs glowing hydrated cheeks with skincare SKU.",
+    },
+    "callus_care": {
+        "label_en": "callus care on feet or hands (not the face)",
+        "before": "thick rough callused skin on a heel, sole, or palm",
+        "after": "the same foot or hand area looking smoother after filing",
+        "before_after_visual_en": (
+            "ONE photo of a heel, sole, or palm: left shows thick rough callus; "
+            "right shows the same area smoother. The electric callus file is visible. "
+            "NOT the face, NOT cheeks, NOT forehead."
+        ),
+        "usage_steps_en": [
+            "show the rough heel or palm",
+            "file the hard skin with this device",
+            "the same area looks smoother",
+        ],
+        "in_use_en": (
+            "An adult files hard skin on a FOOT (heel/sole) or HAND (palm) with this device. "
+            "The grinding head touches only feet or hands. "
+            "FORBIDDEN: face, cheeks, forehead, facial beauty grinding."
+        ),
+        "forbidden_en": (
+            "grinding the face, facial exfoliation, cheek close-up, forehead, "
+            "beauty facial roller on the face, hair, underarm"
+        ),
+        "frame4_split_en": (
+            "Zone CALLUS — heel/palm rough callus vs smoother skin with this file; "
+            "FORBIDDEN face before/after."
+        ),
+        "contact_site_en": "feet or hands only",
+    },
+    "body_care_device": {
+        "label_en": "handheld body-care device used on soft tissue (not a floor support)",
+        "before": "the soft body area feels tense or tired before a short session",
+        "after": "the same area looks more relaxed after correct handheld use",
+        "before_after_visual_en": (
+            "ONE photo of correct on-body use: left shows tense soft tissue before; "
+            "right shows a more relaxed look after. Adult sits or stands. "
+            "Both hands hold the dual grips. Device is not load-bearing. "
+            "FORBIDDEN plank, push-up, or floor support."
+        ),
+        "usage_steps_en": [
+            "sit or stand naturally",
+            "hold both grips and press the contact face to soft tissue",
+            "body weight stays on the chair or feet",
+        ],
+        "in_use_en": (
+            "An adult sits on a chair or stands. Both hands hold the dual grips. "
+            "The vibrating contact face presses to soft body tissue. "
+            "FORBIDDEN: plank, push-up, hands on floor, using the device to support body weight."
+        ),
+        "forbidden_en": (
+            "plank, push-up, floor support, handstand, bodyweight on the device, "
+            "fitness stand pose, inventing fat-burn waist shrink"
+        ),
+        "frame4_split_en": (
+            "Zone BODY-CARE DEVICE — tense soft tissue vs more relaxed after handheld use; "
+            "FORBIDDEN plank or waist-measurement fat-loss claims."
+        ),
+        "contact_site_en": "soft body tissue",
     },
     "body_bath": {
         "label_en": "body wash / shower gel (skin in shower)",
@@ -539,6 +681,10 @@ def reconcile_application_zone(analysis: dict, user_prompt: str = "") -> str:
         return "hand_wash"
     if DEODORANT_KW.search(wearable_text):
         return "body_deo"
+    if is_callus_care(wearable_text):
+        return "callus_care"
+    if is_body_care_device(wearable_text):
+        return "body_care_device"
     if is_facial_exfoliation(wearable_text) and not _packaging_implies_hair(wearable_text):
         return "skin_face"
     decisive = _decisive_zone_from_marketing(analysis)
@@ -583,6 +729,10 @@ def _zone_from_packaging_truth(analysis: dict) -> str | None:
         return "nail_fungus"
     if DEODORANT_KW.search(pack):
         return "body_deo"
+    if is_callus_care(pack):
+        return "callus_care"
+    if is_body_care_device(pack):
+        return "body_care_device"
     if is_facial_exfoliation(pack) and not _packaging_implies_hair(pack):
         return "skin_face"
     has_hair = _packaging_implies_hair(pack)
@@ -661,6 +811,14 @@ def _score_zones_from_evidence(blob: str, *, pack: str = "") -> dict[str, int]:
     if DEODORANT_KW.search(pack) or DEODORANT_KW.search(blob):
         scores["body_deo"] = max(scores.get("body_deo", 0), 8)
         scores["skin_face"] = 0
+    if is_callus_care(pack) or is_callus_care(blob):
+        scores["callus_care"] = max(scores.get("callus_care", 0), 8)
+        scores["skin_face"] = 0
+        scores["body_hand"] = max(0, scores.get("body_hand", 0) - 2)
+    if is_body_care_device(pack) or is_body_care_device(blob):
+        scores["body_care_device"] = max(scores.get("body_care_device", 0), 8)
+        scores["handheld_tool"] = 0
+        scores["skin_face"] = 0
 
     if bath_product and not hair_product:
         scores["hair"] = 0
@@ -729,6 +887,10 @@ def detect_application_zone(analysis: dict, user_prompt: str = "") -> str:
         return "nail_fungus"
     if DEODORANT_KW.search(pack) or DEODORANT_KW.search(user_prompt or ""):
         return "body_deo"
+    if is_callus_care(pack) or is_callus_care(blob) or is_callus_care(user_prompt or ""):
+        return "callus_care"
+    if is_body_care_device(pack) or is_body_care_device(blob) or is_body_care_device(user_prompt or ""):
+        return "body_care_device"
     if (BODY_WASH_STRONG_KW.search(blob) or BODY_WASH_STRONG_KW.search(user_prompt or "")) and not NOT_BODY_WASH_KW.search(
         blob
     ):
@@ -813,6 +975,18 @@ def build_core_function_line_en(analysis: dict, user_prompt: str = "") -> str:
         from generation.services.tool_product_scene import tool_core_function_en
 
         return tool_core_function_en(analysis, user_prompt)
+    if zone == "callus_care":
+        return (
+            "CORE FUNCTION — Callus care on feet or hands. "
+            "This device files hard rough skin on heels, soles, or palms. "
+            "FORBIDDEN: using it on the face, cheeks, or forehead."
+        )
+    if zone == "body_care_device":
+        return (
+            "CORE FUNCTION — Handheld body-care device. "
+            "Hold with both hands and press the vibrating contact face to soft body tissue. "
+            "FORBIDDEN: plank, push-up, floor support, or any load-bearing pose on the device."
+        )
     if zone == "skin_face" and is_facial_exfoliation(evidence):
         return (
             "CORE FUNCTION — Gentle facial exfoliation. "
@@ -836,6 +1010,10 @@ def build_core_function_line_en(analysis: dict, user_prompt: str = "") -> str:
         ),
         "body_deo": "CORE FUNCTION — Deodorant. It is applied on the underarm.",
         "skin_face": "CORE FUNCTION — Facial skincare. It acts on the face.",
+        "callus_care": (
+            "CORE FUNCTION — Callus care on feet or hands. "
+            "FORBIDDEN on the face."
+        ),
         "oral": "CORE FUNCTION — Oral care. It acts on the teeth.",
         "body_hand": "CORE FUNCTION — Lotion. It acts on the hands or body skin.",
         "home_clean": "CORE FUNCTION — Bathroom cleaner. It acts on the fixture or tile it is made to clean.",
@@ -919,6 +1097,9 @@ def normalize_product_usage_analysis(analysis: dict, user_prompt: str = "") -> d
             analysis["transformation_subject_en"] = "shower body skin with cleansing foam (not hair frizz compare)"
         elif zone == "skin_face":
             analysis["transformation_subject_en"] = "facial skin"
+        elif zone == "callus_care":
+            analysis["transformation_subject_en"] = "heel, sole, or palm callus (never the face)"
+            analysis["contact_site_en"] = "feet or hands only"
         elif zone == "home_clean":
             analysis["transformation_subject_en"] = "toilet/sanitary surface cleanliness"
 
@@ -1076,6 +1257,21 @@ def application_target_en(zone: str, analysis: dict, user_prompt: str = "") -> s
         )
     if zone == "skin_face":
         return "APPLICATION TARGET — FACE skin only (cheeks, forehead). Not hair, not underarms."
+    if zone == "callus_care":
+        return (
+            "APPLICATION TARGET — FEET or HANDS only (heel, sole, palm). "
+            "This device files hard callused skin on those areas. "
+            "FORBIDDEN: face, cheeks, forehead, facial beauty grinding."
+        )
+    if zone == "body_care_device":
+        contract = analysis.get("correct_usage") if isinstance(analysis, dict) else None
+        if isinstance(contract, dict) and contract.get("lock_en"):
+            return contract["lock_en"]
+        return (
+            "APPLICATION TARGET — Soft body tissue with a handheld dual-grip device. "
+            "Adult sits or stands. Device is not a floor support. "
+            "FORBIDDEN: plank, push-up, bodyweight on the product."
+        )
     if zone == "oral":
         return "APPLICATION TARGET — TEETH and mouth. Not face cream, not hair."
     if zone == "hand_wash":
@@ -1213,20 +1409,25 @@ def apply_product_usage_locks(plan: dict) -> dict:
                 shot["frame4_scene_lock_en"] = (
                     "FRAME 4 SCENE — Bathroom or bedroom. The product touches the UNDERARM only, never the face."
                 )
+            elif zone == "callus_care":
+                shot["frame4_scene_lock_en"] = (
+                    "FRAME 4 SCENE — Bathroom or pedicure setting. Show a heel, sole, or palm only. "
+                    "FORBIDDEN face close-up or facial grinding."
+                )
             else:
                 shot["frame4_scene_lock_en"] = (
                     f"FRAME 4 SCENE — Environment must match product use: "
                     f"{'modern bathroom vanity or shower shelf' if zone in ('hair', 'oral', 'skin_face', 'body_bath') else 'authentic use context'}; "
                     f"NOT unrelated family kitchen dining unless product is food/kitchen."
                 )
-            shot["frame4_no_text_lock_en"] = (
-                "INDEX 4 TEXT LOCK — Pure visual before/after; ZERO overlay Spanish/English marketing lines; "
-                "no antes/después/before/after labels."
-            )
+            from generation.services.listing_copy_language import frame4_caption_lock_en
+
+            headline = (shot.get("headline_es") or shot.get("assigned_primary_message_es") or "").strip()
+            shot["frame4_no_text_lock_en"] = frame4_caption_lock_en(plan, headline)
             shot.pop("frame4_typography_lock_en", None)
             if needs_model:
                 model_detail = FRAME4_MODEL_BY_ZONE.get(zone, FRAME4_MODEL_BY_ZONE["generic"])
-                if zone == "hand_wash":
+                if zone in ("hand_wash", "callus_care"):
                     shot["human_cast_mode"] = "hands"
                 else:
                     shot["human_cast_mode"] = "full" if zone in ("body_bath", "body_deo", "nail_fungus") else "face"
@@ -1259,11 +1460,27 @@ def apply_product_usage_locks(plan: dict) -> dict:
                 shot["negative_extra"] = (
                     f"{extra6}, face cream on cheeks, facial mist, spraying the face"
                 ).strip(", ")
+            elif zone == "callus_care":
+                shot["human_cast_mode"] = "hands"
+                shot["human_cast_mandatory"] = True
+                extra6 = (shot.get("negative_extra") or "").strip()
+                shot["negative_extra"] = (
+                    f"{extra6}, grinding the face, facial exfoliation, cheek close-up, "
+                    f"forehead, beauty facial roller on face"
+                ).strip(", ")
         if idx == 7 or role == "ease_objection":
             shot["product_usage_frame_lock_en"] = (
                 f"{target} FRAME 7 IN-USE DEMO — {profile['in_use_en']} "
                 f"Forbidden: {profile['forbidden_en']}."
             )
+            if zone == "callus_care":
+                shot["human_cast_mode"] = "hands"
+                shot["human_cast_mandatory"] = True
+                extra7 = (shot.get("negative_extra") or "").strip()
+                shot["negative_extra"] = (
+                    f"{extra7}, grinding the face, facial beauty grinding, "
+                    f"cheek close-up, forehead, face roller"
+                ).strip(", ")
 
         if idx == 4:
             extra = (shot.get("negative_extra") or "").strip()
@@ -1285,6 +1502,11 @@ def apply_product_usage_locks(plan: dict) -> dict:
                 shot["negative_extra"] = (
                     f"{extra}, face cream, cheek application, facial mist, spraying the face, "
                     f"skincare on the face"
+                ).strip(", ")
+            elif zone == "callus_care":
+                shot["negative_extra"] = (
+                    f"{extra}, grinding the face, facial exfoliation, cheek close-up, "
+                    f"forehead, beauty facial grinding"
                 ).strip(", ")
             elif zone == "home_clean":
                 shot["negative_extra"] = (

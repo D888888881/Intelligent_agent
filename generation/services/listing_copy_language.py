@@ -1,8 +1,9 @@
-"""Listing 图上文案语言：墨西哥西语，巴西葡萄牙语。"""
+"""Listing 图上文案语言：只跟输入框强调的语言，不跟模板默认值。"""
 
 from __future__ import annotations
 
 import re
+from typing import Any
 
 _ES_PHRASES: tuple[tuple[str, str], ...] = (
     ("axila fresca todo el dia", "Axila fresca o dia todo"),
@@ -61,24 +62,442 @@ _ES_WORDS: tuple[tuple[str, str], ...] = (
     ("tu ", "seu "),
 )
 
+# 输入框可强调的语言；模板站点不得覆盖这些结果。
+ON_IMAGE_LANGUAGE_CATALOG: tuple[dict[str, Any], ...] = (
+    {
+        "locale": "es-MX",
+        "label": "Spanish (Mexico)",
+        "short": "Spanish",
+        "aliases": (
+            "西班牙语",
+            "西语",
+            "墨西哥西班牙语",
+            "墨西哥西语",
+            "español",
+            "espanol",
+            "spanish",
+            "mexican spanish",
+            "spanish (mexico)",
+            "spanish (méxico)",
+        ),
+    },
+    {
+        "locale": "pt-BR",
+        "label": "Portuguese (Brazil)",
+        "short": "Portuguese",
+        "aliases": (
+            "葡萄牙语",
+            "葡语",
+            "巴西葡萄牙语",
+            "巴西葡语",
+            "português",
+            "portugues",
+            "portuguese",
+            "brazilian portuguese",
+            "portuguese (brazil)",
+        ),
+    },
+    {
+        "locale": "en-US",
+        "label": "English",
+        "short": "English",
+        "aliases": (
+            "英语",
+            "英文",
+            "美式英语",
+            "english",
+            "american english",
+            "en-us",
+        ),
+    },
+    {
+        "locale": "en-GB",
+        "label": "English (UK)",
+        "short": "English",
+        "aliases": (
+            "英式英语",
+            "英国英语",
+            "british english",
+            "english (uk)",
+            "en-gb",
+        ),
+    },
+    {
+        "locale": "de-DE",
+        "label": "German",
+        "short": "German",
+        "aliases": (
+            "德语",
+            "德文",
+            "german",
+            "deutsch",
+            "de-de",
+        ),
+    },
+    {
+        "locale": "ja-JP",
+        "label": "Japanese",
+        "short": "Japanese",
+        "aliases": (
+            "日语",
+            "日文",
+            "日本語",
+            "japanese",
+            "ja-jp",
+        ),
+    },
+    {
+        "locale": "id-ID",
+        "label": "Indonesian",
+        "short": "Indonesian",
+        "aliases": (
+            "印尼语",
+            "印度尼西亚语",
+            "bahasa indonesia",
+            "indonesian",
+            "id-id",
+        ),
+    },
+    {
+        "locale": "zh-CN",
+        "label": "Chinese",
+        "short": "Chinese",
+        "aliases": (
+            "中文",
+            "汉语",
+            "简体中文",
+            "chinese",
+            "mandarin",
+            "zh-cn",
+        ),
+    },
+)
+
+_PROMPT_LANG_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"图中文字\s*(?:使用|用|为|是)\s*([^\s，。；,.;/|]{1,32})",
+        re.I,
+    ),
+    re.compile(
+        r"([^\s，。；,.;/|]{1,16})\s*(?:图上|成图)?\s*(?:文案|文字|标题)",
+        re.I,
+    ),
+    re.compile(
+        r"(?:on[- ]?image|in[- ]?image|image)\s*(?:text|copy|typography|language|words?)"
+        r"\s*(?:use|in|as|:)?\s*([a-zA-Z\u4e00-\u9fff（）()\-\s]{2,40})",
+        re.I,
+    ),
+    re.compile(
+        r"(?:文字|文案|标题).{0,10}(?:使用|用|为|是)\s*([^\s，。；,.;/|]{1,32})",
+        re.I,
+    ),
+    re.compile(
+        r"(?:统一使用|全部使用|均使用)\s*([^\s，。；,.;/|]{1,32})",
+        re.I,
+    ),
+    re.compile(
+        r"(?:use|using|in)\s+([a-zA-Z][a-zA-Z\s()]{1,30})\s+(?:on[- ]?image|for\s+on[- ]?image)",
+        re.I,
+    ),
+)
+
+
+def _fold_key(text: str) -> str:
+    import unicodedata
+
+    raw = unicodedata.normalize("NFKD", text or "")
+    raw = "".join(ch for ch in raw if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", raw.lower()).strip()
+
+
+_ALIAS_TO_SPEC: dict[str, dict[str, Any]] = {}
+for _spec in ON_IMAGE_LANGUAGE_CATALOG:
+    for _alias in _spec["aliases"]:
+        _ALIAS_TO_SPEC[_fold_key(_alias)] = _spec
+    _ALIAS_TO_SPEC[_fold_key(_spec["label"])] = _spec
+    _ALIAS_TO_SPEC[_fold_key(_spec["locale"])] = _spec
+
+
+def _match_language_token(token: str) -> dict[str, Any] | None:
+    key = _fold_key(token)
+    if not key:
+        return None
+    if key in _ALIAS_TO_SPEC:
+        return _ALIAS_TO_SPEC[key]
+    # 去掉括号说明：葡萄牙语（巴西）
+    key2 = re.sub(r"[\(（].*?[\)）]", "", key).strip()
+    if key2 in _ALIAS_TO_SPEC:
+        return _ALIAS_TO_SPEC[key2]
+    # 前缀最长匹配，避免「西」误伤
+    best: dict[str, Any] | None = None
+    best_len = 0
+    for alias, spec in _ALIAS_TO_SPEC.items():
+        if len(alias) < 2:
+            continue
+        if key.startswith(alias) or alias.startswith(key):
+            if len(alias) > best_len:
+                best = spec
+                best_len = len(alias)
+        elif alias in key and len(alias) > best_len:
+            best = spec
+            best_len = len(alias)
+    return best
+
+
+def parse_on_image_language_from_prompt(user_prompt: str | None) -> dict[str, Any] | None:
+    """从输入框解析「图中文字使用××语」。未写明则返回 None（不用模板默认语顶替）。"""
+    text = (user_prompt or "").strip()
+    if not text:
+        return None
+    for pat in _PROMPT_LANG_PATTERNS:
+        for m in pat.finditer(text):
+            spec = _match_language_token(m.group(1))
+            if spec:
+                return {
+                    "locale": spec["locale"],
+                    "on_image_language": spec["label"],
+                    "short": spec["short"],
+                    "source": "user_prompt",
+                }
+    # 宽松兜底：整句出现「图中文字…西班牙语」等
+    folded = _fold_key(text)
+    if "图中文字" in text or "on-image" in folded or "on image" in folded or "image text" in folded:
+        for spec in ON_IMAGE_LANGUAGE_CATALOG:
+            for alias in spec["aliases"]:
+                if _fold_key(alias) in folded:
+                    return {
+                        "locale": spec["locale"],
+                        "on_image_language": spec["label"],
+                        "short": spec["short"],
+                        "source": "user_prompt",
+                    }
+    return None
+
 
 def listing_locale(plan: dict | None) -> str:
-    return str((plan or {}).get("locale") or "es-MX").lower().replace("_", "-")
+    return str((plan or {}).get("locale") or "").lower().replace("_", "-")
 
 
 def is_portuguese_listing(plan: dict | None) -> bool:
-    return listing_locale(plan).startswith("pt")
+    loc = listing_locale(plan)
+    if loc.startswith("pt"):
+        return True
+    lang = str((plan or {}).get("on_image_language") or "").lower()
+    return "portuguese" in lang or "português" in lang or "brazil" in lang
 
 
 def on_image_language_label(plan: dict | None) -> str:
-    if is_portuguese_listing(plan):
-        return "Portuguese (Brazil)"
+    explicit = str((plan or {}).get("on_image_language") or "").strip()
+    if explicit:
+        return explicit
     loc = listing_locale(plan)
+    if loc.startswith("pt"):
+        return "Portuguese (Brazil)"
+    if loc.startswith("en-gb"):
+        return "English (UK)"
     if loc.startswith("en"):
         return "English"
     if loc.startswith("de"):
         return "German"
-    return "Spanish (Mexico)"
+    if loc.startswith("ja"):
+        return "Japanese"
+    if loc.startswith("id"):
+        return "Indonesian"
+    if loc.startswith("zh"):
+        return "Chinese"
+    if loc.startswith("es"):
+        return "Spanish (Mexico)"
+    return ""
+
+
+def _forbidden_language_names(chosen_label: str) -> list[str]:
+    chosen = _fold_key(chosen_label)
+    out: list[str] = []
+    for spec in ON_IMAGE_LANGUAGE_CATALOG:
+        label = spec["label"]
+        if _fold_key(label) == chosen or _fold_key(spec["short"]) == chosen:
+            continue
+        if chosen and chosen in _fold_key(label):
+            continue
+        out.append(label)
+    # 常见漂移语种，即使未在 catalog 选中也要禁
+    for extra in ("Chinese", "Japanese", "Indonesian", "Korean", "Thai", "Vietnamese"):
+        if _fold_key(extra) != chosen and extra not in out:
+            # 若选中语就是该语则跳过
+            if chosen and chosen in _fold_key(extra):
+                continue
+            if any(_fold_key(extra) in _fold_key(x) for x in out):
+                continue
+            # 选中 Chinese 时不要再禁 Chinese
+            if chosen_label and extra.lower() in chosen_label.lower():
+                continue
+            out.append(extra)
+    return out
+
+
+def on_image_language_lock_clause(plan: dict | None) -> str:
+    lang = on_image_language_label(plan)
+    if not lang:
+        return (
+            "ON-IMAGE LANGUAGE LOCK — CRITICAL: Use ONLY the language explicitly named in the user "
+            "prompt (图中文字使用…). Do NOT invent or mix Chinese, Japanese, Indonesian, English, "
+            "Spanish, or Portuguese unless that exact language was named. One language only for the whole set."
+        )
+    forbidden = ", ".join(_forbidden_language_names(lang))
+    return (
+        f"ON-IMAGE LANGUAGE LOCK — CRITICAL: Every marketing headline, introduction, proof line, "
+        f"icon label, and sticker MUST be written ONLY in {lang}. "
+        f"FORBIDDEN on-image languages for this set: {forbidden}. "
+        f"Do not mix scripts or bilingual marketing. Packaging print may keep factory label text from reference only."
+    )
+
+
+def frame4_caption_lock_en(plan: dict | None, headline: str = "") -> str:
+    """图四允许一条卖点字幕：必须是输入框指定语言，禁止模型自编英语。"""
+    lang = on_image_language_label(plan) or "the language named in the user prompt"
+    hl = (headline or "").strip()
+    forbid_other = ""
+    if "english" not in lang.lower():
+        forbid_other = (
+            f" FORBIDDEN: English marketing captions/headlines on this frame "
+            f"(do not invent English just because the art direction is written in English)."
+        )
+    stage = (
+        "FORBIDDEN stage labels on image: antes, después, before, after, 使用前, 使用后, "
+        "left/right comparison words, arrows with comparison words."
+    )
+    if hl:
+        return (
+            f"FRAME 4 TEXT — REQUIRED: render EXACTLY this short benefit headline in {lang} only: «{hl}». "
+            f"Optional one supporting line in {lang} about the same benefit. "
+            f"Place as a quiet campaign caption outside the comparison halves.{forbid_other} {stage}"
+        )
+    return (
+        f"FRAME 4 TEXT — REQUIRED: one short benefit headline in {lang} ONLY "
+        f"(read packaging / product benefit; write shopper words in {lang}). "
+        f"Do not leave the caption in English unless {lang} is English.{forbid_other} {stage}"
+    )
+
+
+def build_on_image_text_mandate(lang_label: str) -> str:
+    lang = (lang_label or "").strip() or "the language named in the user prompt"
+    return (
+        f"ON-IMAGE TEXT POLICY — CRITICAL: Marketing typography must be {lang} ONLY and high-contrast. "
+        f"Do NOT render any other language on marketing panels. "
+        "Except the white catalog and the before/after frame, each image needs a designed title: "
+        "bold headline, a two-line introduction, and three proof lines about one benefit. "
+        "Follow THIS set's TITLE TREATMENT exactly. "
+        "Reproduce packaging label text EXACTLY from reference only."
+    )
+
+
+def build_listing_typography_mandate(lang_label: str) -> str:
+    lang = (lang_label or "").strip() or "the language named in the user prompt"
+    short = lang.split("(")[0].strip() or lang
+    return (
+        "ON-IMAGE TYPOGRAPHY — Index 2: ZERO added marketing text. "
+        f"Index 4: one short {short} benefit caption only (no before/after stage labels). "
+        f"Every other frame: a LARGE {short} panel (headline, two-line introduction, three proof lines) "
+        "covering about one third of the image, readable on a phone. The photo fills the rest. "
+        f"No other language except exact packaging from reference. No tiny one-line label."
+    )
+
+
+def _rewrite_language_mentions(text: str, lang_label: str) -> str:
+    if not text:
+        return text
+    out = text
+    lang = lang_label.strip()
+    short = lang.split("(")[0].strip() or lang
+    replacements = (
+        ("Spanish (México)", lang),
+        ("Spanish (Mexico)", lang),
+        ("Mexican Spanish", lang),
+        ("Español México", lang),
+        ("Portuguese (Brazil)", lang),
+        ("Brazilian Portuguese", lang),
+        ("português do Brasil", lang),
+        ("English (UK)", lang),
+        ("German", lang if "German" not in lang else "German"),
+        ("Spanish headline", f"{short} headline"),
+        ("Spanish panel", f"{short} panel"),
+        ("Spanish ", f"{short} "),
+        ("Portuguese ", f"{short} "),
+        ("English ", f"{short} "),
+        ("西语", short),
+        ("葡语", short),
+    )
+    for src, dst in replacements:
+        if src == dst:
+            continue
+        # 避免把目标语自身再替换坏
+        if src.lower() in lang.lower() and src.lower() != "german":
+            continue
+        out = out.replace(src, dst)
+    out = re.sub(r"misspelled\s+\w+(?:\s+\([^)]+\))?", f"misspelled {lang}", out, flags=re.I)
+    return out
+
+
+def apply_prompt_on_image_language(plan: dict, user_prompt: str | None = None) -> dict:
+    """用输入框强调的语言覆盖站点/模板默认语；全套只用这一种语言。"""
+    if not isinstance(plan, dict):
+        return plan
+    prompt = (user_prompt or plan.get("user_prompt") or plan.get("subject_lock") or "").strip()
+    if prompt and not plan.get("user_prompt"):
+        plan["user_prompt"] = prompt
+
+    resolved = parse_on_image_language_from_prompt(prompt)
+    if resolved:
+        lang = resolved["on_image_language"]
+        plan["locale"] = resolved["locale"]
+        plan["on_image_language"] = lang
+        plan["on_image_language_source"] = "user_prompt"
+        plan["on_image_language_lock"] = True
+        plan["on_image_text_mandate_en"] = build_on_image_text_mandate(lang)
+        plan["listing_typography_mandate_en"] = build_listing_typography_mandate(lang)
+        if (plan.get("negative_prompt") or "").strip():
+            plan["negative_prompt"] = _rewrite_language_mentions(plan["negative_prompt"], lang)
+        lock = on_image_language_lock_clause(plan)
+        plan["on_image_language_lock_en"] = lock
+        forbidden = _forbidden_language_names(lang)
+        drift = ", ".join(
+            f"{name} marketing text" for name in forbidden[:6]
+        )
+        if drift:
+            neg = (plan.get("negative_prompt") or "").strip()
+            extra = f"mixed-language marketing, bilingual captions, {drift}"
+            if extra.lower() not in neg.lower():
+                plan["negative_prompt"] = f"{neg}, {extra}".strip(", ")
+        text_fields = (
+            "prompt_en",
+            "usp_message_lock",
+            "on_image_text_layout_en",
+            "conversion_story_lock_en",
+            "listing_story_theme_en",
+            "composition_mandate_en",
+            "scene_mandate_en",
+            "diversity_lock",
+            "action_lock",
+            "hero_visual_impact_lock",
+        )
+        for shot in plan.get("shots") or []:
+            if not isinstance(shot, dict):
+                continue
+            for field in text_fields:
+                if shot.get(field):
+                    shot[field] = _rewrite_language_mentions(str(shot[field]), lang)
+        return plan
+
+    # 输入未点名语言：不沿用模板默认语冒充「已选定」
+    plan["on_image_language_source"] = "unspecified"
+    plan["on_image_language_lock"] = False
+    plan["on_image_language_lock_en"] = on_image_language_lock_clause(plan)
+    # 清掉仅来自模板的语言标签，避免生图时默认西语/葡语漂移成多语
+    if plan.get("on_image_language"):
+        plan["on_image_language_template_fallback"] = plan.get("on_image_language")
+    plan.pop("on_image_language", None)
+    plan.pop("locale", None)
+    return plan
 
 
 def adapt_listing_instruction(text: str, plan: dict | None) -> str:
@@ -103,11 +522,7 @@ def adapt_listing_instruction(text: str, plan: dict | None) -> str:
 
 
 def _fold(text: str) -> str:
-    import unicodedata
-
-    raw = unicodedata.normalize("NFKD", text or "")
-    raw = "".join(ch for ch in raw if not unicodedata.combining(ch))
-    return re.sub(r"\s+", " ", raw.lower()).strip()
+    return _fold_key(text)
 
 
 _SPANISH_LEFTOVER = re.compile(

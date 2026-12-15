@@ -17,6 +17,10 @@ urlpatterns = [
     path("<int:job_id>/", views.GenerationDetailView.as_view()),
     path("<int:job_id>/confirm-run/", views.GenerationConfirmRunView.as_view()),
     path("<int:job_id>/restrategy/", views.GenerationRetrategyView.as_view()),
+    path(
+        "<int:job_id>/function-profile/",
+        views.GenerationFunctionProfileEditView.as_view(),
+    ),
     path("<int:job_id>/cancel/", views.GenerationCancelView.as_view()),
     path("<int:job_id>/download-all/", views.GenerationDownloadAllView.as_view()),
     path("<int:job_id>/stream/", views.GenerationStreamView.as_view()),

@@ -33,7 +33,8 @@ TOOL_GENERIC_KW = re.compile(
 
 _CARE_LOCK_KW = re.compile(
     r"除臭|止汗|deodorant|desodorante|精华|面霜|护肤|洗发|护发|"
-    r"serum|face\s*cream|shampoo|conditioner",
+    r"serum|face\s*cream|shampoo|conditioner|"
+    r"筋膜环|筋膜枪|震脂|按摩枪|fascia\s*ring|massage\s*gun|用在身上",
     re.I,
 )
 

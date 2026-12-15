@@ -79,6 +79,10 @@ let state = {
     count: 0,
   },
   adminUsageSearchTimer: null,
+  adminModels: {
+    kind: "chat",
+    payload: null,
+  },
   shareUserSearch: "",
   shareUserSearchTimer: null,
   currentConvHasMessages: false,
@@ -1310,13 +1314,161 @@ function removePlanConfirmActions(body) {
   host.querySelectorAll(".gen-plan-actions").forEach((el) => el.remove());
 }
 
+function planConfirmHintText() {
+  return (
+    "\n\n——\n确认策划无误后，点击下方 **「开始生图」**。" +
+    "也可 **「修改产品理解」** 手改商品/卖点，或点 **「仅优化卖点」** 让系统自动重分析（不会直接生图）。"
+  );
+}
+
+function profileEditorFields(profile) {
+  const p = profile || {};
+  return [
+    ["identity_name", "商品名称", p.identity_name || "", "input"],
+    ["category_l2", "类目", p.category_l2 || "", "input"],
+    ["core_job", "核心任务", p.core_job || "", "textarea"],
+    ["mechanism", "工作方式", p.mechanism || "", "textarea"],
+    [
+      "inferred_selling_points",
+      "卖点（中文，顿号/逗号分隔）",
+      (p.inferred_selling_points || p.user_claims || []).join("、"),
+      "textarea",
+    ],
+    [
+      "on_image_claims_es",
+      "图上文案卖点（西语，逗号分隔，可选）",
+      (p.on_image_claims_es || []).join(", "),
+      "textarea",
+    ],
+    ["frame4_zh", "图四说明", p.frame4_zh || "", "input"],
+    ["image_direction", "画面方向", p.image_direction || "", "input"],
+  ];
+}
+
+function ensureFunctionProfileEditor(body, jobId, job) {
+  if (!body) return null;
+  let editor = body.querySelector(".gen-profile-editor");
+  if (editor) return editor;
+  editor = document.createElement("div");
+  editor.className = "gen-profile-editor hidden";
+  editor.dataset.jobId = String(jobId);
+  const title = document.createElement("h4");
+  title.textContent = "修改产品功能理解";
+  const hint = document.createElement("p");
+  hint.className = "hint";
+  hint.textContent =
+    "保存后会刷新策划预览与图上文案，仍停留在确认页，不会直接生图。点「仅优化卖点」会重新自动分析并覆盖手改。";
+  editor.append(title, hint);
+  const fieldsWrap = document.createElement("div");
+  fieldsWrap.className = "gen-profile-fields";
+  editor.appendChild(fieldsWrap);
+  const actions = document.createElement("div");
+  actions.className = "gen-profile-editor-actions";
+  const saveBtn = document.createElement("button");
+  saveBtn.type = "button";
+  saveBtn.className = "gen-plan-btn gen-plan-btn-primary";
+  saveBtn.textContent = "保存并刷新策划";
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "gen-plan-btn";
+  cancelBtn.textContent = "取消";
+  cancelBtn.onclick = () => editor.classList.add("hidden");
+  saveBtn.onclick = () => {
+    saveFunctionProfileEdits(jobId, editor).catch((e) => alert(e.message));
+  };
+  actions.append(saveBtn, cancelBtn);
+  editor.appendChild(actions);
+  body.appendChild(editor);
+  fillFunctionProfileEditor(editor, job);
+  return editor;
+}
+
+function fillFunctionProfileEditor(editor, job) {
+  if (!editor) return;
+  const profile =
+    ((job?.plan_json || {}).product_analysis || {}).product_function_profile || {};
+  let fieldsWrap = editor.querySelector(".gen-profile-fields");
+  if (!fieldsWrap) return;
+  fieldsWrap.innerHTML = "";
+  profileEditorFields(profile).forEach(([key, label, value, type]) => {
+    const lab = document.createElement("label");
+    lab.textContent = label;
+    const input =
+      type === "textarea" ? document.createElement("textarea") : document.createElement("input");
+    if (type !== "textarea") input.type = "text";
+    input.dataset.field = key;
+    input.value = value || "";
+    lab.appendChild(input);
+    fieldsWrap.appendChild(lab);
+  });
+}
+
+function collectFunctionProfileEdits(editor) {
+  const edits = {};
+  editor.querySelectorAll("[data-field]").forEach((el) => {
+    edits[el.dataset.field] = el.value;
+  });
+  return edits;
+}
+
+async function saveFunctionProfileEdits(jobId, editor) {
+  const saveBtn = editor.querySelector(".gen-plan-btn-primary");
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = "保存中…";
+  }
+  try {
+    const data = await api(`/api/generations/${jobId}/function-profile/`, {
+      method: "POST",
+      body: JSON.stringify({ edits: collectFunctionProfileEdits(editor) }),
+    });
+    editor.classList.add("hidden");
+    let job = data.job || ChatCache.getJob(jobId);
+    if (job && data.planning_summary && job.plan_json) {
+      job = {
+        ...job,
+        plan_json: {
+          ...(job.plan_json || {}),
+          planning_summary: data.planning_summary,
+          awaiting_generation_confirm: true,
+          plan_ready: true,
+        },
+      };
+    }
+    if (job) ChatCache.setJob(jobId, job);
+    if (state.currentId) {
+      ChatCache.invalidateConversation(state.currentId);
+      await loadConversationDetail(state.currentId, {
+        anchorGenerationJobId: jobId,
+        forceFullRender: true,
+      });
+    }
+    const latest = ChatCache.getJob(jobId) || job;
+    if (latest) syncPlanPreviewInChat(latest);
+    setGenProgressUi("产品理解已更新，请确认下方新策划后开始生图", {
+      running: false,
+      jobId: null,
+    });
+  } finally {
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = "保存并刷新策划";
+    }
+  }
+}
+
 function attachPlanConfirmActions(body, jobId, job) {
   if (!body || !jobId) return;
   if (job && !jobAwaitingPlanConfirm(job)) {
     removePlanConfirmActions(body);
+    const editor = body.querySelector(".gen-profile-editor");
+    if (editor) editor.remove();
     return;
   }
-  if (body.querySelector(".gen-plan-actions")) return;
+  if (body.querySelector(".gen-plan-actions")) {
+    if (job) fillFunctionProfileEditor(ensureFunctionProfileEditor(body, jobId, job), job);
+    return;
+  }
   const actions = document.createElement("div");
   actions.className = "gen-plan-actions";
   const runBtn = document.createElement("button");
@@ -1325,21 +1477,34 @@ function attachPlanConfirmActions(body, jobId, job) {
   runBtn.textContent = "开始生图";
   runBtn.onclick = () => {
     runBtn.disabled = true;
-    const sib = actions.querySelector(".gen-plan-btn:not(.gen-plan-btn-primary)");
-    if (sib) sib.disabled = true;
+    actions.querySelectorAll(".gen-plan-btn").forEach((btn) => {
+      btn.disabled = true;
+    });
     confirmGenerationPlan(jobId).catch((e) => {
       alert(e.message);
-      runBtn.disabled = false;
-      if (sib) sib.disabled = false;
+      actions.querySelectorAll(".gen-plan-btn").forEach((btn) => {
+        btn.disabled = false;
+      });
     });
+  };
+  const editBtn = document.createElement("button");
+  editBtn.type = "button";
+  editBtn.className = "gen-plan-btn";
+  editBtn.textContent = "修改产品理解";
+  editBtn.onclick = () => {
+    const editor = ensureFunctionProfileEditor(body, jobId, job || ChatCache.getJob(jobId));
+    fillFunctionProfileEditor(editor, job || ChatCache.getJob(jobId));
+    editor.classList.toggle("hidden");
   };
   const optBtn = document.createElement("button");
   optBtn.type = "button";
   optBtn.className = "gen-plan-btn";
   optBtn.textContent = "仅优化卖点";
+  optBtn.title = "自动重新分析卖点并刷新策划，不会直接生图";
   optBtn.onclick = () => reoptimizeGenerationPlan(jobId).catch((e) => alert(e.message));
-  actions.append(runBtn, optBtn);
+  actions.append(runBtn, editBtn, optBtn);
   body.appendChild(actions);
+  ensureFunctionProfileEditor(body, jobId, job || ChatCache.getJob(jobId));
 }
 
 function syncPlanPreviewInChat(job) {
@@ -1350,9 +1515,7 @@ function syncPlanPreviewInChat(job) {
   const summary = (plan.planning_summary || "").trim();
   const textEl = body.querySelector(".msg-text");
   if (textEl && summary) {
-    const hint =
-      "\n\n——\n确认策划无误后，点击下方 **「开始生图」**，或 **「仅优化卖点」** 后再生图。";
-    setMessageContent(textEl, summary + hint, "assistant");
+    setMessageContent(textEl, summary + planConfirmHintText(), "assistant");
   } else if (textEl) {
     setMessageContent(
       textEl,
@@ -1360,6 +1523,9 @@ function syncPlanPreviewInChat(job) {
       "assistant"
     );
   }
+  removePlanConfirmActions(body);
+  const oldEditor = body.querySelector(".gen-profile-editor");
+  if (oldEditor) oldEditor.remove();
   attachPlanConfirmActions(body, job.id, job);
   const statusEl = body.querySelector(".gen-status-line");
   if (statusEl) {
@@ -3071,7 +3237,9 @@ function closeAdminModal(kind) {
       ? "admin-users-modal"
       : kind === "usage"
         ? "admin-usage-modal"
-        : "admin-approvals-modal";
+        : kind === "models"
+          ? "admin-models-modal"
+          : "admin-approvals-modal";
   document.getElementById(id)?.classList.add("hidden");
 }
 
@@ -3080,6 +3248,207 @@ function localDateInputValue(d = new Date()) {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
+}
+
+function adminModelsListForKind(kind) {
+  const payload = state.adminModels.payload || {};
+  if (kind === "vision") return payload.vision_models || [];
+  if (kind === "image") return payload.image_models || [];
+  return payload.chat_models || [];
+}
+
+function syncAdminModelsTabs() {
+  const kind = state.adminModels.kind || "chat";
+  document.querySelectorAll(".admin-models-tab").forEach((btn) => {
+    const on = btn.dataset.modelKind === kind;
+    btn.classList.toggle("is-active", on);
+    btn.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  const groupInput = document.getElementById("admin-model-group");
+  if (groupInput) groupInput.classList.toggle("hidden", kind !== "image");
+}
+
+function fillAdminDefaultSelects() {
+  const payload = state.adminModels.payload;
+  if (!payload) return;
+  const map = [
+    ["admin-default-chat", "chat", payload.defaults?.chat_model],
+    ["admin-default-vision", "vision", payload.defaults?.vision_model],
+    ["admin-default-image", "image", payload.defaults?.image_model],
+  ];
+  map.forEach(([elId, kind, selected]) => {
+    const sel = document.getElementById(elId);
+    if (!sel) return;
+    const rows = adminModelsListForKind(kind).filter((m) => m.enabled);
+    sel.innerHTML = rows
+      .map(
+        (m) =>
+          `<option value="${escapeHtml(m.model_id)}" ${m.model_id === selected ? "selected" : ""}>${escapeHtml(m.label || m.model_id)}</option>`
+      )
+      .join("");
+  });
+  const hint = document.getElementById("admin-models-defaults-hint");
+  if (hint && payload.defaults) {
+    hint.textContent = `环境回落默认：对话 ${payload.defaults.env_chat_model || "—"} · 识图 ${payload.defaults.env_vision_model || "—"} · 生图 ${payload.defaults.env_image_model || "—"}`;
+  }
+}
+
+function renderAdminModelsTable() {
+  const tbody = document.getElementById("admin-models-tbody");
+  const emptyEl = document.getElementById("admin-models-empty");
+  if (!tbody) return;
+  const kind = state.adminModels.kind || "chat";
+  const rows = adminModelsListForKind(kind);
+  if (!rows.length) {
+    tbody.innerHTML = "";
+    emptyEl?.classList.remove("hidden");
+    return;
+  }
+  emptyEl?.classList.add("hidden");
+  tbody.innerHTML = rows
+    .map((row) => {
+      const source = row.source === "custom" ? "手动" : "内置";
+      const sourceClass = row.source === "custom" ? "custom" : "";
+      const status = row.enabled
+        ? row.is_default
+          ? '<span class="admin-models-tag default">默认</span>'
+          : '<span class="admin-models-tag">启用</span>'
+        : '<span class="admin-models-tag off">停用</span>';
+      const groupNote =
+        kind === "image" && row.group
+          ? `<div class="muted" style="font-size:11px;margin-top:2px">${escapeHtml(row.group)}</div>`
+          : "";
+      const actions = [];
+      if (row.enabled && !row.is_default) {
+        actions.push(
+          `<button type="button" data-model-action="default" data-kind="${escapeHtml(kind)}" data-model-id="${escapeHtml(row.model_id)}">设为默认</button>`
+        );
+      }
+      actions.push(
+        `<button type="button" data-model-action="${row.enabled ? "disable" : "enable"}" data-kind="${escapeHtml(kind)}" data-model-id="${escapeHtml(row.model_id)}">${row.enabled ? "停用" : "启用"}</button>`
+      );
+      if (row.source === "custom") {
+        actions.push(
+          `<button type="button" data-model-action="rename" data-kind="${escapeHtml(kind)}" data-model-id="${escapeHtml(row.model_id)}">改名</button>`
+        );
+        actions.push(
+          `<button type="button" data-model-action="delete" data-kind="${escapeHtml(kind)}" data-model-id="${escapeHtml(row.model_id)}">删除</button>`
+        );
+      }
+      return `<tr>
+        <td><strong>${escapeHtml(row.label || row.model_id)}</strong>${groupNote}</td>
+        <td><code>${escapeHtml(row.model_id)}</code></td>
+        <td><span class="admin-models-tag ${sourceClass}">${source}</span></td>
+        <td>${status}</td>
+        <td><div class="admin-models-actions">${actions.join("")}</div></td>
+      </tr>`;
+    })
+    .join("");
+}
+
+async function refreshCatalogAfterModelConfig() {
+  await loadPreferences();
+}
+
+async function loadAdminModelConfig() {
+  const data = await api("/api/auth/admin/model-config/");
+  state.adminModels.payload = data;
+  syncAdminModelsTabs();
+  fillAdminDefaultSelects();
+  renderAdminModelsTable();
+}
+
+async function openAdminModelsModal() {
+  document.getElementById("user-dropdown")?.classList.add("hidden");
+  document.getElementById("admin-models-modal")?.classList.remove("hidden");
+  await loadAdminModelConfig();
+}
+
+async function saveAdminModelDefaults() {
+  const body = {
+    chat_model: document.getElementById("admin-default-chat")?.value || "",
+    vision_model: document.getElementById("admin-default-vision")?.value || "",
+    image_model: document.getElementById("admin-default-image")?.value || "",
+  };
+  const data = await api("/api/auth/admin/model-config/", {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+  state.adminModels.payload = data;
+  fillAdminDefaultSelects();
+  renderAdminModelsTable();
+  await refreshCatalogAfterModelConfig();
+}
+
+async function addAdminModel() {
+  const kind = state.adminModels.kind || "chat";
+  const modelId = (document.getElementById("admin-model-id")?.value || "").trim();
+  const label = (document.getElementById("admin-model-label")?.value || "").trim();
+  const group = (document.getElementById("admin-model-group")?.value || "").trim();
+  if (!modelId) {
+    alert("请填写模型 ID");
+    return;
+  }
+  const data = await api("/api/auth/admin/model-config/items/", {
+    method: "POST",
+    body: JSON.stringify({
+      kind,
+      model_id: modelId,
+      label: label || modelId,
+      group: kind === "image" ? group || "custom" : "",
+    }),
+  });
+  state.adminModels.payload = data;
+  document.getElementById("admin-models-add-form")?.reset();
+  syncAdminModelsTabs();
+  fillAdminDefaultSelects();
+  renderAdminModelsTable();
+  await refreshCatalogAfterModelConfig();
+}
+
+async function handleAdminModelAction(action, kind, modelId) {
+  if (action === "delete") {
+    if (!confirm(`确认删除手动模型「${modelId}」？`)) return;
+    const qs = new URLSearchParams({ kind, model_id: modelId });
+    const data = await api(`/api/auth/admin/model-config/items/?${qs}`, {
+      method: "DELETE",
+    });
+    state.adminModels.payload = data;
+  } else if (action === "default") {
+    const key =
+      kind === "vision" ? "vision_model" : kind === "image" ? "image_model" : "chat_model";
+    const data = await api("/api/auth/admin/model-config/", {
+      method: "PATCH",
+      body: JSON.stringify({ [key]: modelId }),
+    });
+    state.adminModels.payload = data;
+  } else if (action === "enable" || action === "disable") {
+    const data = await api("/api/auth/admin/model-config/items/", {
+      method: "PATCH",
+      body: JSON.stringify({
+        kind,
+        model_id: modelId,
+        enabled: action === "enable",
+      }),
+    });
+    state.adminModels.payload = data;
+  } else if (action === "rename") {
+    const current = adminModelsListForKind(kind).find((m) => m.model_id === modelId);
+    const next = prompt("新的显示名称", current?.label || modelId);
+    if (next == null) return;
+    const label = next.trim();
+    if (!label) return;
+    const data = await api("/api/auth/admin/model-config/items/", {
+      method: "PATCH",
+      body: JSON.stringify({ kind, model_id: modelId, label }),
+    });
+    state.adminModels.payload = data;
+  } else {
+    return;
+  }
+  fillAdminDefaultSelects();
+  renderAdminModelsTable();
+  await refreshCatalogAfterModelConfig();
 }
 
 function syncAdminUsageToolbarFromState() {
@@ -3729,7 +4098,10 @@ function watchGeneration(jobId, convId = state.currentId) {
 }
 
 function parseImageCountFromText(text) {
-  const t = userIntentSnippet(text) || String(text || "");
+  const full = String(text || "");
+  const need = full.match(/(?:共需输出|一共输出|需要输出|输出)\s*(\d{1,2})\s*张/);
+  if (need) return Math.max(1, Math.min(12, parseInt(need[1], 10)));
+  const t = userIntentSnippet(text) || full;
   const make = t.match(/制作\s*(\d{1,2})\s*[张幅个]/);
   if (make) return Math.max(1, Math.min(12, parseInt(make[1], 10)));
   const all = [...t.matchAll(/(\d{1,2})\s*[张幅个]/g)].map((m) => parseInt(m[1], 10));
@@ -3805,11 +4177,38 @@ function wantsReferenceGuidedFromText(text) {
   );
 }
 
+function wantsUserBriefDirectFromText(text) {
+  const t = String(text || "");
+  if (/按完整提示词|完整提示词直出|不需要走模板|不走模板|完全按照这个来进行生图/.test(t)) {
+    return true;
+  }
+  let score = 0;
+  if (t.length >= 1200) score += 2;
+  else if (t.length >= 800) score += 1;
+  if (/共需输出\s*\d+\s*张|一共输出\s*\d+\s*张|输出\s*\d+\s*张图片/.test(t)) score += 2;
+  if (/主图要求|一[、.．]\s*主图/.test(t)) score += 2;
+  if (/附图设计|二[、.．].*附图|附图要求/.test(t)) score += 2;
+  if (/不要九宫格|独立成图|单独导出/.test(t)) score += 1;
+  if (/所有图片要求|整体视觉风格|产品一致性/.test(t)) score += 1;
+  const numbered = t.match(/(?:^|\n)\s*\d{1,2}\s*[\.、．]\s*\S{4,}/g) || [];
+  if (numbered.length >= 4) score += 2;
+  if (/西班牙语主文案|主文案|辅助文案/.test(t)) score += 1;
+  return score >= 5;
+}
+
 function applyTemplateFromText(text) {
   const tplSel = document.getElementById("plan-template");
   const countSel = document.getElementById("image-count");
   if (!tplSel) return;
   const t = String(text || "").toLowerCase();
+  if (wantsUserBriefDirectFromText(text)) {
+    tplSel.value = "user_brief_direct";
+    const n = parseImageCountFromText(text);
+    if (n && countSel) countSel.value = String(n);
+    const genCb = document.getElementById("mode-generate");
+    if (genCb) genCb.checked = true;
+    return;
+  }
   if (wantsReferenceGuidedFromText(text)) {
     tplSel.value = "reference_guided";
     const n = parseImageCountFromText(text);
@@ -3858,13 +4257,56 @@ async function confirmGenerationPlan(jobId) {
 }
 
 async function reoptimizeGenerationPlan(jobId) {
-  await api(`/api/generations/${jobId}/restrategy/`, {
-    method: "POST",
-    body: JSON.stringify({ regenerate_images: false }),
+  const body = document.querySelector(`[data-generation-job="${jobId}"]`);
+  body?.querySelectorAll(".gen-plan-btn").forEach((btn) => {
+    btn.disabled = true;
   });
-  if (state.currentId) {
-    ChatCache.invalidateConversation(state.currentId);
-    await loadConversationDetail(state.currentId);
+  setGenProgressUi("正在重新分析卖点并刷新策划（不会直接生图）…", {
+    running: true,
+    jobId,
+  });
+  try {
+    const data = await api(`/api/generations/${jobId}/restrategy/`, {
+      method: "POST",
+      body: JSON.stringify({ regenerate_images: false }),
+    });
+    let job = data.job || ChatCache.getJob(jobId);
+    if (job) {
+      // 接口可能未带回完整 summary 字段时，用返回体补上
+      if (data.planning_summary && job.plan_json) {
+        job = {
+          ...job,
+          plan_json: {
+            ...(job.plan_json || {}),
+            planning_summary: data.planning_summary,
+            awaiting_generation_confirm: true,
+            plan_ready: true,
+          },
+        };
+      }
+      ChatCache.setJob(jobId, job);
+    }
+    if (state.currentId) {
+      ChatCache.invalidateConversation(state.currentId);
+      await loadConversationDetail(state.currentId, {
+        anchorGenerationJobId: jobId,
+        forceFullRender: true,
+      });
+    }
+    const latest = ChatCache.getJob(jobId) || job;
+    if (latest) {
+      syncPlanPreviewInChat(latest);
+      scrollToPlanConfirmTurn?.(jobId);
+    }
+    setGenProgressUi("卖点已重新优化，请确认下方新策划后开始生图", {
+      running: false,
+      jobId: null,
+    });
+  } finally {
+    const freshBody = document.querySelector(`[data-generation-job="${jobId}"]`);
+    freshBody?.querySelectorAll(".gen-plan-btn").forEach((btn) => {
+      btn.disabled = false;
+    });
   }
 }
 
@@ -4237,6 +4679,33 @@ document.getElementById("btn-admin-users")?.addEventListener("click", (e) => {
 document.getElementById("btn-admin-usage")?.addEventListener("click", (e) => {
   e.stopPropagation();
   openAdminUsageModal();
+});
+document.getElementById("btn-admin-models")?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  openAdminModelsModal();
+});
+document.querySelectorAll(".admin-models-tab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.adminModels.kind = btn.dataset.modelKind || "chat";
+    syncAdminModelsTabs();
+    renderAdminModelsTable();
+  });
+});
+document.getElementById("admin-models-save-defaults")?.addEventListener("click", () => {
+  saveAdminModelDefaults().catch((err) => alert(err.message));
+});
+document.getElementById("admin-models-add-form")?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  addAdminModel().catch((err) => alert(err.message));
+});
+document.getElementById("admin-models-tbody")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-model-action]");
+  if (!btn) return;
+  const action = btn.dataset.modelAction;
+  const kind = btn.dataset.kind;
+  const modelId = btn.dataset.modelId;
+  if (!action || !kind || !modelId) return;
+  handleAdminModelAction(action, kind, modelId).catch((err) => alert(err.message));
 });
 document.querySelectorAll(".admin-usage-period-btn").forEach((btn) => {
   btn.addEventListener("click", () => {

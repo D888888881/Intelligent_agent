@@ -182,6 +182,11 @@ def _apply_shot_concept_hints(plan: dict, concept: dict) -> None:
 
 def apply_creative_engine(plan: dict, *, job) -> dict:
     """在 visual_batch / flex 之前调用。"""
+    from generation.services.creative_engine.intelligence import apply_creative_intelligence
+
+    # 先做功能约束下的视觉创意策划，再选批次概念包
+    plan = apply_creative_intelligence(plan)
+
     batch_index = int(plan.get("visual_batch_index") or 0)
     analysis = plan.get("product_analysis") or {}
     history = load_creative_history(job, product_analysis=analysis)
@@ -202,7 +207,11 @@ def apply_creative_engine(plan: dict, *, job) -> dict:
     plan["creative_concept_pack_name"] = concept.get("generic_pack_name") or ""
     plan["listing_story_theme_en"] = (concept.get("story_theme_en") or "").strip()
     plan["listing_color_mood_en"] = (concept.get("color_mood_en") or "").strip()
-    plan["creative_concept_mandate_en"] = _concept_mandate_en(concept)
+    concept_mandate = _concept_mandate_en(concept)
+    intel_mandate = (plan.get("creative_intelligence_mandate_en") or "").strip()
+    plan["creative_concept_mandate_en"] = (
+        f"{intel_mandate} {concept_mandate}".strip() if intel_mandate else concept_mandate
+    )
     plan = apply_creative_set_cohesion(plan, concept)
     avoid = build_creative_history_avoid_en(history)
     plan["creative_history_avoid_en"] = avoid

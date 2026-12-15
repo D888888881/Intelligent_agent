@@ -107,6 +107,18 @@ def build_plan(
         )
         return _finalize_plan(plan, product_identity, analysis, template)
 
+    if template == "user_brief_direct":
+        from generation.services.user_brief_direct import build_user_brief_direct_plan
+
+        plan = build_user_brief_direct_plan(
+            user_prompt,
+            image_count,
+            product_identity,
+            analysis,
+            reference_attachment_count=reference_attachment_count,
+        )
+        return _finalize_plan(plan, product_identity, analysis, template)
+
     if template == "tk_mx_ecommerce_9":
         ms = marketing_strategy or build_marketing_strategy(analysis, user_prompt)
         plan = _plan_tk_mx_ecommerce_9(user_prompt, product_identity, analysis, ms)
@@ -319,6 +331,9 @@ def _finalize_plan(
 
     if template == "reference_guided":
         plan.setdefault("locale", "user")
+    elif template == "user_brief_direct":
+        # 语言只跟输入框；不在此写死 es-MX
+        pass
     else:
         plan.setdefault("locale", "es-MX")
 
@@ -345,6 +360,10 @@ def _finalize_plan(
         from generation.services.reference_director import format_reference_guided_preview_markdown
 
         plan["planning_summary"] = format_reference_guided_preview_markdown(plan)
+    elif template == "user_brief_direct":
+        from generation.services.user_brief_direct import format_user_brief_direct_preview_markdown
+
+        plan["planning_summary"] = format_user_brief_direct_preview_markdown(plan)
     elif template in LISTING_PLAN_TEMPLATES:
         from generation.services.tk_mx_listing import apply_tk_mx_listing_plan, format_step1_preview_markdown
 

@@ -17,4 +17,6 @@ urlpatterns = [
     path("admin/users/", views.AdminUsersView.as_view()),
     path("admin/users/<int:user_id>/", views.AdminUserDetailView.as_view()),
     path("admin/usage-stats/", views.AdminUsageStatsView.as_view()),
+    path("admin/model-config/", views.AdminModelConfigView.as_view()),
+    path("admin/model-config/items/", views.AdminModelCatalogItemView.as_view()),
 ]

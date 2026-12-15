@@ -47,16 +47,31 @@ def _coerce_str(val) -> str:
 def on_image_text_mandate_for_plan(plan: dict) -> str:
     custom = _coerce_str(plan.get("on_image_text_mandate_en"))
     if custom:
+        from generation.services.listing_copy_language import on_image_language_lock_clause
+
+        lock = _coerce_str(plan.get("on_image_language_lock_en")) or on_image_language_lock_clause(plan)
+        if lock and lock not in custom:
+            return f"{custom} {lock}"
         return custom
+    from generation.services.listing_copy_language import (
+        build_on_image_text_mandate,
+        on_image_language_label,
+        on_image_language_lock_clause,
+    )
+
+    lang = on_image_language_label(plan)
+    if lang:
+        return f"{build_on_image_text_mandate(lang)} {on_image_language_lock_clause(plan)}"
     locale = (plan.get("locale") or "").strip().lower().replace("_", "-")
     if locale.startswith("pt"):
         from generation.services.marketplace_profiles import ON_IMAGE_TEXT_MANDATE_PT_BR
 
-        return ON_IMAGE_TEXT_MANDATE_PT_BR
-    if locale in ("es-mx", "es-mx-listing"):
-        return ON_IMAGE_TEXT_MANDATE_ES_MX
+        return f"{ON_IMAGE_TEXT_MANDATE_PT_BR} {on_image_language_lock_clause(plan)}"
+    if locale.startswith("es"):
+        return f"{ON_IMAGE_TEXT_MANDATE_ES_MX} {on_image_language_lock_clause(plan)}"
     from generation.services.listing_bundle import is_listing_ecommerce_plan
 
     if is_listing_ecommerce_plan(plan):
-        return ON_IMAGE_TEXT_MANDATE_ES_MX
+        # 未点名语言时不再默认西语，只下发「跟输入框」锁定
+        return on_image_language_lock_clause(plan)
     return ON_IMAGE_TEXT_MANDATE_DEFAULT

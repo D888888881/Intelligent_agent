@@ -10,7 +10,7 @@ TEXT_DENSITY_BY_INDEX: dict[int, str] = {
     1: "rich",
     2: "none",  # 纯白底：无任何营销文案
     3: "rich",
-    4: "none",  # 图4：纯视觉前后对比，无任何叠加文案
+    4: "caption",  # 图4：前后对比 + 一条指定语言卖点字幕（禁对比标签）
     5: "rich",
     6: "rich",
     7: "rich",
@@ -19,19 +19,20 @@ TEXT_DENSITY_BY_INDEX: dict[int, str] = {
 }
 
 FRAME4_NO_TEXT_LOCK_EN = (
-    "INDEX 4 TEXT LOCK — Before/after transformation is PURE VISUAL ONLY: "
-    "ZERO added headlines, captions, icon bullets, or Spanish callouts on the image "
-    "(forbidden also: antes, después, before, after, 使用前, 使用后). Packaging print only if on SKU."
+    "INDEX 4 TEXT — One short benefit caption is allowed; "
+    "forbidden: antes, después, before, after, 使用前, 使用后, and stage labels."
 )
 
 TYPOGRAPHY_MANDATE_EN = (
-    "ON-IMAGE TYPOGRAPHY — Index 2 and Index 4: ZERO added marketing text. "
+    "ON-IMAGE TYPOGRAPHY — Index 2: ZERO added marketing text. "
+    "Index 4: one short benefit caption in the on-image language from the user prompt "
+    "(no before/after stage labels; no invented English unless English was requested). "
     "Every other frame: a designed title group covering part of the image — "
     "bold headline, a two-line introduction explaining that same benefit, and three proof lines. "
     "Follow THIS set's TITLE TREATMENT exactly. Do not swap a color block for a thin line, or a thin line for a color block. "
     "Type must be big enough to read on a phone. The photo fills the rest edge to edge. "
     "A tiny corner title or a mostly empty photo is invalid. "
-    "No Chinese except packaging from reference. No English marketing. No Step 1 / Step 2."
+    "No Chinese except packaging from reference. No English marketing unless English was requested. No Step 1 / Step 2."
 )
 
 FILLED_FRAME_LOCK_EN = (
@@ -326,7 +327,10 @@ def _marketing_text_pool(plan: dict, analysis: dict, usps_cn: list[str]) -> list
             if line and line not in lines:
                 lines.append(line)
         return lines or ["Trabajo firme"]
-    locale = (plan.get("locale") or analysis.get("locale") or "es-MX").lower()
+    locale = (plan.get("locale") or analysis.get("locale") or "").lower()
+    if not locale:
+        hint = str(plan.get("marketplace_locale_hint") or "").lower()
+        locale = hint
     keys = ["spanish_headlines", "spanish_callouts", "key_selling_points_es"]
     if locale.startswith("pt"):
         keys = [
@@ -465,11 +469,11 @@ def _overlay_blocked(plan: dict, shot: dict) -> bool:
     except (TypeError, ValueError):
         index = 0
     role = (shot.get("role") or "").strip()
-    tpl = (plan.get("plan_template") or "").strip()
     if index == 2 or role == "white_bg_catalog":
         return True
-    if tpl == "tk_mx_ecommerce_9" and index == 4:
-        return True
+    # 图四允许一条卖点字幕，不再按「无文案」整镜清空
+    if (shot.get("on_image_text_density") or "") == "caption":
+        return False
     return (shot.get("on_image_text_density") or "") == "none" and not (
         shot.get("headline_es") or shot.get("subhead_es") or shot.get("icon_bullets_es")
     )
@@ -659,6 +663,26 @@ _SUPPORT_BY_ZONE_PT = {
         "Acabamento sem brilho oleoso",
         "Cuidado de manhã",
     ],
+    "callus_care": [
+        "Calcanhares suaves",
+        "Calos menos duros",
+        "Pés cuidados",
+        "Lixa fácil",
+        "Pele mais lisa",
+        "Cuidado em casa",
+        "Mãos ou pés",
+        "Acabamento suave",
+    ],
+    "body_care_device": [
+        "Agarre duplo",
+        "Tela visível",
+        "Uso no corpo",
+        "Vibração suave",
+        "Agarre firme",
+        "Cuidado em casa",
+        "Modo visível",
+        "Contato corporal",
+    ],
     "body_hand": [
         "Pele nutrida",
         "Toque confortável",
@@ -819,6 +843,26 @@ _SUPPORT_BY_ZONE = {
         "Acabado sin brillo graso",
         "Cuidado de mañana",
     ],
+    "callus_care": [
+        "Talones suaves",
+        "Callos menos duros",
+        "Pies cuidadas",
+        "Lima facil",
+        "Piel mas lisa",
+        "Cuidado en casa",
+        "Manos o pies",
+        "Acabado suave",
+    ],
+    "body_care_device": [
+        "Doble agarre",
+        "Pantalla visible",
+        "Uso sobre el cuerpo",
+        "Vibracion suave",
+        "Agarre firme",
+        "Cuidado en casa",
+        "Modo visible",
+        "Contacto corporal",
+    ],
     "body_hand": [
         "Piel nutrida",
         "Toque comodo",
@@ -923,21 +967,34 @@ _SUPPORT_BY_ZONE = {
 
 
 def _uses_spanish_copy(plan: dict) -> bool:
+    from generation.services.listing_copy_language import on_image_language_label
+
     loc = (plan.get("locale") or "").lower().replace("_", "-")
-    lang = (plan.get("on_image_language") or "").lower()
+    lang = on_image_language_label(plan).lower()
     if loc.startswith("es") or "spanish" in lang or "mexic" in lang:
         return True
     return False
 
 
 def _filled_panel_mandate(plan: dict) -> str:
+    from generation.services.listing_copy_language import (
+        on_image_language_label,
+        on_image_language_lock_clause,
+    )
+
+    lang = on_image_language_label(plan) or "the language named in the user prompt"
     tpl = (plan.get("plan_template") or "").strip()
     if tpl == "amazon_listing_7":
         zero = "The white-catalog frame has ZERO added marketing text."
     else:
-        zero = "Index 2 (white catalog) and Index 4 (before/after) have ZERO added marketing text."
+        zero = (
+            "Index 2 (white catalog) has ZERO added marketing text. "
+            f"Index 4 may show one short {lang} benefit caption only (no before/after stage labels)."
+        )
+    lock = plan.get("on_image_language_lock_en") or on_image_language_lock_clause(plan)
     return (
-        "ON-IMAGE TEXT — CRITICAL: no Chinese characters. "
+        f"ON-IMAGE TEXT — CRITICAL: {lang} only for marketing panels. "
+        f"{lock} "
         f"{zero} "
         "Every other frame carries a designed title group: "
         "a bold headline, a two-line introduction that explains that same benefit, and three proof lines. "
@@ -1209,6 +1266,34 @@ def enforce_unique_selling_copy(plan: dict, pool: list[str] | None = None, *, fi
             if not tag:
                 break
             icons.append(tag[:42])
+        if index == 4 and (plan.get("plan_template") or "").strip() == "tk_mx_ecommerce_9":
+            from generation.services.listing_copy_language import (
+                frame4_caption_lock_en,
+                localize_on_image_line,
+                on_image_language_label,
+            )
+
+            h = localize_on_image_line(h or raw, plan)[:56]
+            lang = on_image_language_label(plan) or "the language named in the user prompt"
+            lock = frame4_caption_lock_en(plan, h)
+            shot["headline_es"] = h
+            shot["assigned_primary_message_es"] = h
+            shot["subhead_es"] = ""
+            shot["icon_bullets_es"] = []
+            shot["prompt_es"] = h
+            shot["key_message_es"] = h
+            shot["on_image_text_density"] = "caption"
+            shot["exclusive_usp_en"] = (
+                f"Frame 4 before/after + one {lang} benefit caption «{h}» (no comparison labels)."
+            )
+            shot["on_image_text_layout_en"] = lock
+            shot["frame4_no_text_lock_en"] = lock
+            shot["on_image_text_non_negotiable_en"] = lock
+            shot["on_image_text_required_en"] = lock
+            shot["usp_message_lock"] = lock
+            _scrub_placeholder_copy(shot)
+            continue
+
         shot["headline_es"] = h
         shot["assigned_primary_message_es"] = h
         shot["subhead_es"] = (sub or "")[:120]
@@ -1280,7 +1365,8 @@ def _message_for_frame(
         return (
             en,
             h,
-            "MAX visual impact for TikTok feed + two-line Spanish headline + 3 icon bullets; product hero 40–52% frame.",
+            "MAX visual impact for TikTok feed + compact Spanish headline + 3 icon bullets; "
+            "product hero 55–70% frame; copy panel secondary (~20–25%).",
         )
 
     if index == 2:
@@ -1381,20 +1467,33 @@ def apply_listing_usp_distribution(plan: dict) -> dict:
 
         tpl = (plan.get("plan_template") or "").strip()
         if tpl == "tk_mx_ecommerce_9" and index == 4:
-            shot["on_image_text_density"] = "none"
-            shot["assigned_primary_message_es"] = ""
-            shot["exclusive_usp_en"] = "Frame 4 visual before/after — no overlay text"
-            shot["on_image_text_layout_en"] = FRAME4_NO_TEXT_LOCK_EN
-            shot["key_message_es"] = ""
-            shot["prompt_es"] = ""
-            shot["headline_es"] = ""
+            from generation.services.listing_copy_language import (
+                frame4_caption_lock_en,
+                localize_on_image_line,
+                on_image_language_label,
+            )
+
+            es = _pick_unique(es_pool, used_keys, index, "Resultado visible")
+            es = localize_on_image_line(es, plan) or es
+            lang = on_image_language_label(plan) or "the language named in the user prompt"
+            lock = frame4_caption_lock_en(plan, es)
+            shot["on_image_text_density"] = "caption"
+            shot["assigned_primary_message_es"] = es
+            shot["exclusive_usp_en"] = (
+                f"Frame 4 before/after + one {lang} benefit caption «{es}»"
+            )
+            shot["on_image_text_layout_en"] = lock
+            shot["key_message_es"] = es
+            shot["prompt_es"] = es
+            shot["headline_es"] = es[:56]
             shot["subhead_es"] = ""
             shot["icon_bullets_es"] = []
-            shot["frame4_no_text_lock_en"] = FRAME4_NO_TEXT_LOCK_EN
-            shot["usp_message_lock"] = FRAME4_NO_TEXT_LOCK_EN
-            shot.pop("on_image_text_required_en", None)
-            roster_es[index] = "(sin texto)"
-            roster_en[index] = "frame4_visual_only"
+            shot["frame4_no_text_lock_en"] = lock
+            shot["usp_message_lock"] = lock
+            shot["on_image_text_required_en"] = lock
+            shot["on_image_text_non_negotiable_en"] = lock
+            roster_es[index] = es
+            roster_en[index] = f"frame4_caption_{lang}"
             continue
 
         if index == 2 or role == "white_bg_catalog":

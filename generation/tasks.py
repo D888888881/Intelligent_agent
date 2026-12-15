@@ -68,7 +68,8 @@ def _update_assistant_message_after_plan(
         if summary:
             msg.content = (
                 summary
-                + "\n\n——\n确认策划无误后，点击下方 **「开始生图」**，或 **「仅优化卖点」** 后再生图。"
+                + "\n\n——\n确认策划无误后，点击下方 **「开始生图」**。"
+                + "也可 **「修改产品理解」** 手改商品/卖点，或点 **「仅优化卖点」** 让系统自动重分析（不会直接生图）。"
             )
         else:
             msg.content = f"已完成 {job.image_count} 条 Listing 主图策划，请确认后开始生图。"

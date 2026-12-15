@@ -37,10 +37,10 @@ FRAME_3_VARIANTS: list[dict] = [
         "archetype": "sku_detail_hero",
         "scene_family": "macro_material_craft",
         "mandate_en": (
-            "FRAME 3 — Product detail hero: material, texture, stitching/craft, ports/interfaces, authentic "
-            "label/packaging zone, or controlled macro crop on the hero SKU. Sharp commercial clarity; "
-            "neutral or soft context; NOT full vanity lifestyle like frame 6; NOT duplicate frame 2 white catalog; "
-            "no face."
+            "FRAME 3 — MATERIAL SUBJECT: texture/craft fills ≥70% of the frame on a designed stage. "
+            "Product may appear only as a thin edge identity anchor. "
+            "Sharp commercial light and visual punch; NOT a packshot; NOT frame-6 lifestyle; "
+            "NOT white catalog; no face."
         ),
     },
     {
@@ -52,9 +52,9 @@ FRAME_3_VARIANTS: list[dict] = [
         "archetype": "ingredient_full_bleed",
         "scene_family": "ingredient_still_life",
         "mandate_en": (
-            "FRAME 3 — Ingredient composition ONLY: the full image is raw actives and textures (botanicals, "
-            "vitamins, minerals, oils, water) filling the canvas. NO product bottle, NO packaging, NO SKU. "
-            "Premium TikTok Shop ingredient story; single photo, not collage."
+            "FRAME 3 — INGREDIENT SUBJECT: raw actives and textures fill ≥75% edge-to-edge on an art-directed "
+            "background (color field, stone, or velvet stage). NO product bottle, NO packaging, NO SKU. "
+            "Premium still-life with punch; single photo, not collage."
         ),
     },
 ]
@@ -164,22 +164,29 @@ def _build_benefit_context(analysis: dict, user_prompt: str) -> str:
     )
 
 
-def _build_ingredient_context(analysis: dict) -> str:
+def _build_ingredient_context(analysis: dict, plan: dict | None = None) -> str:
+    if plan is not None:
+        from generation.services.visual_impact_direction import build_ingredient_contract
+
+        return build_ingredient_contract(plan)["lock_en"]
     ings = _text_list(analysis.get("key_ingredients")) or _text_list(analysis.get("ingredients"))
     if ings:
         return (
-            "Ingredients occupy about three quarters of the frame: "
+            "INGREDIENT SUBJECT — Fill ≥75% of the frame with: "
             + "; ".join(ings[:6])
-            + ". Refined overlapping still life, soft studio light. No product package."
+            + ". Art-directed still life on a designed stage. No product package."
         )
     return (
-        "The product's visible material fills about three quarters of the frame: "
-        "gel, foam, oil, powder, or the pieces it is made from. "
-        "Refined still life, no product package, and no invented ingredient names."
+        "INGREDIENT SUBJECT — Fill ≥75% of the frame with visible textures only: "
+        "gel, foam, oil, powder, or botanicals. Designed still life, no package, no invented names."
     )
 
 
-def _build_detail_context(analysis: dict) -> str:
+def _build_detail_context(analysis: dict, plan: dict | None = None) -> str:
+    if plan is not None:
+        from generation.services.visual_impact_direction import build_material_contract
+
+        return build_material_contract(plan)["lock_en"]
     texture = (
         (analysis.get("material_texture_en") or analysis.get("texture_description") or "")
     ).strip()
@@ -197,8 +204,12 @@ def _build_detail_context(analysis: dict) -> str:
     if label:
         parts.append(f"Label zone fidelity: {label}")
     if not parts:
-        parts.append("Show packaging structure, surface finish, seam, cap, weave, or port detail.")
-    return "Detail focus — " + " ".join(parts)[:900]
+        parts.append("Show one craft zone: surface finish, seam, cap, weave, or port detail.")
+    return (
+        "MATERIAL SUBJECT — Texture fills ≥70% of the frame. "
+        + " ".join(parts)[:900]
+        + " Product may show only as an edge anchor."
+    )
 
 
 def apply_frame3_flex_variant(
@@ -271,23 +282,24 @@ def apply_frame3_flex_variant(
             shot3.pop("camera_angle_code", None)
             shot3.pop("orientation_lock", None)
     elif vid == "ingredient_composition":
-        ctx = _build_ingredient_context(analysis)
-        shot3["frame3_content_lock"] = f"FRAME 3 CONTENT — {ctx}"
+        ctx = _build_ingredient_context(analysis, plan)
+        shot3["frame3_content_lock"] = ctx
         shot3["primary_action_id"] = "B07"
         shot3["story_beat_lock"] = (
-            "INGREDIENT BEAT — Entire frame is ingredient still-life; NO product unit in frame."
+            "INGREDIENT BEAT — Ingredients/textures are the only subject; designed still-life; NO product unit."
         )
         shot3["ingredient_composition_only"] = True
+        shot3["visual_subject"] = "ingredient"
+        shot3["creative_visual_task_zh"] = "成分主体：原料/质地占满画面，禁止出瓶"
     else:
-        ctx = _build_detail_context(analysis)
-        shot3["frame3_content_lock"] = (
-            f"FRAME 3 CONTENT — Pick ONE detail zone only: {ctx}. "
-            "Show it large, with this frame's text panel beside it. No before/after."
-        )
+        ctx = _build_detail_context(analysis, plan)
+        shot3["frame3_content_lock"] = ctx
         shot3["story_beat_lock"] = (
-            "DETAIL BEAT — Near-macro on ONE zone (texture, cap, label edge, seam), "
-            "SKU accurate, plus a large text panel. Fill the frame; no blank margin."
+            "MATERIAL BEAT — Material/texture is the subject (≥70%). "
+            "Optional thin product edge only. Designed background. No before/after."
         )
+        shot3["visual_subject"] = "material"
+        shot3["creative_visual_task_zh"] = "材质主体：纹理占画幅七成以上，产品最多露边角"
         variant = dict(variant)
         variant["density"] = "rich"
 

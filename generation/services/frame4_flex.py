@@ -9,8 +9,9 @@ from __future__ import annotations
 FRAME_4_NO_COMPARE_TEXT = (
     "FORBIDDEN ON IMAGE — Comparison typography only: no 'before', 'after', 'antes', 'después', "
     "no 使用前, 使用后, no arrows with words, and no left/right stage labels. "
-    "One short benefit headline and one short supporting line about the same benefit are allowed "
-    "as a quiet caption outside the comparison halves."
+    "One short benefit headline in the user-prompt on-image language is allowed "
+    "as a quiet caption outside the comparison halves; do not invent English captions "
+    "unless English was requested."
 )
 
 FRAME_4_VARIANT_ID = "before_after_visual"
@@ -231,9 +232,15 @@ def apply_frame4_flex_variant(plan: dict, *, job=None) -> dict:
 
         shot4["consumer_question"] = "用了以后改善有多明显？（可带卖点，禁对比标签）"
 
+    from generation.services.listing_copy_language import frame4_caption_lock_en
+
+    headline = (shot4.get("headline_es") or shot4.get("assigned_primary_message_es") or "").strip()
+    caption_lock = frame4_caption_lock_en(plan, headline)
+    shot4["frame4_no_text_lock_en"] = caption_lock
     shot4["diversity_lock"] = (
-        "Frame 4 — before/after visual with an optional short benefit caption; "
-        "no antes/después labels; camera and product rotation must differ from frames 1/2/5."
+        f"Frame 4 — before/after visual with one on-image-language benefit caption; "
+        f"no antes/después labels; camera and product rotation must differ from frames 1/2/5. "
+        f"{caption_lock}"
     )
 
     neg_extra = (shot4.get("negative_extra") or "").strip()
@@ -246,7 +253,7 @@ def apply_frame4_flex_variant(plan: dict, *, job=None) -> dict:
     ).strip(", ")
     shot4["frame4_output_contract_en"] = (
         "OUTPUT CONTRACT — Index 4 must show visible before/after on application zone in ONE photo; "
-        "a short benefit caption is allowed; comparison stage labels are not."
+        f"{caption_lock}"
     )
 
     plan["frame4_flex_summary_en"] = (

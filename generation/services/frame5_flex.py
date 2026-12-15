@@ -152,10 +152,9 @@ def _build_variant_context(variant_id: str, analysis: dict, usp_fallback: str) -
         job = (profile.get("core_job_en") or analysis.get("primary_function") or usp_txt)[:240]
         return f"Make this core function the largest subject: {job}."
     if variant_id == "ingredient_composition":
-        ings = _text_list(analysis.get("key_ingredients")) or _text_list(analysis.get("ingredients"))
-        if ings:
-            return "Fill most of the frame with: " + "; ".join(ings[:6]) + "."
-        return "Fill most of the frame with the product's visible material. Do not print unlisted ingredient names."
+        from generation.services.visual_impact_direction import build_ingredient_contract
+
+        return build_ingredient_contract({"product_analysis": analysis})["lock_en"]
     return ""
 
 
@@ -212,6 +211,11 @@ def apply_frame5_flex_variant(plan: dict, *, job=None) -> dict:
     if vid == "ingredient_composition":
         shot5["primary_action_id"] = "B07"
         shot5["ingredient_composition_only"] = True
+        shot5["visual_subject"] = "ingredient"
+        shot5["creative_visual_task_zh"] = "成分主体：原料/质地占满画面，禁止出瓶"
+        shot5["story_beat_lock"] = (
+            "INGREDIENT BEAT — Ingredients/textures only; designed still-life; no SKU unit."
+        )
 
     if vid != "category_compare":
         pe = shot5.get("prompt_en") or ""

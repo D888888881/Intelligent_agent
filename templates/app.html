@@ -13,7 +13,7 @@
   </script>
   <link rel="icon" href="/favicon.ico?v={{ brand_icon_version|default:'20260416' }}" type="image/x-icon" />
   <link rel="icon" href="/brand-icon.png?v={{ brand_icon_version|default:'20260416' }}" type="image/png" sizes="64x64" />
-  <link rel="stylesheet" href="/static/css/app.css?v=20260468" />
+  <link rel="stylesheet" href="/static/css/app.css?v=20260469" />
 </head>
 <body class="chatgpt-theme">
   <div class="app-shell">
@@ -61,6 +61,7 @@
               </button>
               <button type="button" id="btn-admin-users" class="user-dropdown-admin hidden" role="menuitem">用户管理</button>
               <button type="button" id="btn-admin-usage" class="user-dropdown-admin hidden" role="menuitem">使用统计</button>
+              <button type="button" id="btn-admin-models" class="user-dropdown-admin hidden" role="menuitem">模型配置</button>
               <button type="button" id="btn-logout" role="menuitem">退出登录</button>
             </div>
           </div>
@@ -211,6 +212,7 @@
               <span>套图模板</span>
               <select id="plan-template" class="tools-select">
                 <option value="auto" selected>自动识别</option>
+                <option value="user_brief_direct">完整提示词直出（不套模板）</option>
                 <option value="tk_mx_ecommerce_9">TK 电商 9 图（1主图+1白底+7详情）</option>
                 <option value="amazon_listing_7">Amazon 7 图（1主图+1白底+5详情+转化）</option>
                 <option value="reference_guided">参考图导演（按提示词+参考图分镜）</option>
@@ -403,6 +405,7 @@
         <h3 class="docs-h3">3. 模式与模板</h3>
         <ul class="docs-ul">
           <li><strong>强制套图 / 生成</strong>：走电商 Listing 管线（九图或七图），先生成策划预览，确认后再出图。</li>
+          <li><strong>完整提示词直出</strong>：当你已写好主图+附图长文时，系统会拆镜直出，不套 TK/Amazon 职能模板；也可在套图模板中手动选择。</li>
           <li><strong>参考图导演</strong>：按你指定的参考图姿势/版式 mimic，不走固定九职能矩阵。</li>
           <li><strong>单张修图</strong>：仅优化一张图，不走全套 Listing。</li>
         </ul>
@@ -538,6 +541,62 @@
     </div>
   </div>
 
+  <div id="admin-models-modal" class="admin-modal hidden" role="dialog" aria-modal="true" aria-labelledby="admin-models-title">
+    <div class="admin-modal-backdrop" data-admin-close="models"></div>
+    <div class="admin-modal-panel admin-modal-panel-wide admin-models-panel">
+      <header class="admin-modal-header">
+        <h2 id="admin-models-title">模型配置</h2>
+        <button type="button" class="admin-modal-close" data-admin-close="models" aria-label="关闭">×</button>
+      </header>
+      <p class="admin-modal-hint muted">中转站新增模型可在此手动添加。默认模型对未单独设置偏好的用户生效；改完后顶部模型列表会立即刷新。</p>
+      <section class="admin-models-defaults" aria-label="默认模型">
+        <h3 class="admin-models-section-title">系统默认模型</h3>
+        <div class="admin-models-defaults-grid">
+          <label class="admin-models-field">
+            <span>对话</span>
+            <select id="admin-default-chat" class="admin-field-input"></select>
+          </label>
+          <label class="admin-models-field">
+            <span>识图</span>
+            <select id="admin-default-vision" class="admin-field-input"></select>
+          </label>
+          <label class="admin-models-field">
+            <span>生图</span>
+            <select id="admin-default-image" class="admin-field-input"></select>
+          </label>
+          <button type="button" id="admin-models-save-defaults" class="admin-btn admin-btn-approve">保存默认</button>
+        </div>
+        <p id="admin-models-defaults-hint" class="admin-models-env-hint muted"></p>
+      </section>
+      <div class="admin-models-tabs" role="tablist" aria-label="模型类型">
+        <button type="button" class="admin-models-tab is-active" data-model-kind="chat" role="tab" aria-selected="true">对话模型</button>
+        <button type="button" class="admin-models-tab" data-model-kind="vision" role="tab" aria-selected="false">识图模型</button>
+        <button type="button" class="admin-models-tab" data-model-kind="image" role="tab" aria-selected="false">生图模型</button>
+      </div>
+      <form id="admin-models-add-form" class="admin-models-add-form" autocomplete="off">
+        <input type="text" id="admin-model-id" class="admin-field-input" placeholder="模型 ID（中转站原样）" required maxlength="128" />
+        <input type="text" id="admin-model-label" class="admin-field-input" placeholder="显示名称" maxlength="128" />
+        <input type="text" id="admin-model-group" class="admin-field-input hidden" placeholder="分组（如 gpt-image）" maxlength="64" />
+        <button type="submit" class="admin-btn admin-btn-approve">新增</button>
+      </form>
+      <div class="admin-models-table-wrap">
+        <table class="admin-models-table" aria-describedby="admin-models-title">
+          <thead>
+            <tr>
+              <th scope="col">显示名</th>
+              <th scope="col">模型 ID</th>
+              <th scope="col">来源</th>
+              <th scope="col">状态</th>
+              <th scope="col">操作</th>
+            </tr>
+          </thead>
+          <tbody id="admin-models-tbody"></tbody>
+        </table>
+      </div>
+      <p id="admin-models-empty" class="admin-empty muted hidden">暂无模型</p>
+    </div>
+  </div>
+
   <div id="admin-usage-modal" class="admin-modal hidden" role="dialog" aria-modal="true" aria-labelledby="admin-usage-title">
     <div class="admin-modal-backdrop" data-admin-close="usage"></div>
     <div class="admin-modal-panel admin-modal-panel-wide admin-usage-panel">
@@ -592,6 +651,6 @@
   <script src="/static/js/markdown.js?v=20260330"></script>
   <script src="/static/js/chat-cache.js?v=20260404"></script>
   <script src="/static/js/lazy-media.js?v=20260411"></script>
-  <script src="/static/js/app.js?v=20260490"></script>
+  <script src="/static/js/app.js?v=20260492"></script>
 </body>
 </html>

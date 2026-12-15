@@ -29,18 +29,9 @@ INGREDIENT_NO_PRODUCT_NEGATIVE = (
 
 
 def build_ingredient_frame_lock_en(plan: dict) -> str:
-    analysis = plan.get("product_analysis") or {}
-    ings = _text_list(analysis.get("key_ingredients")) or _text_list(analysis.get("ingredients"))
-    ing_txt = ", ".join(ings[:6]) if ings else "hero actives implied by category (botanicals, vitamins, minerals)"
-    on_img = (plan.get("on_image_language") or "Spanish (Mexico)").strip()
-    return (
-        "INGREDIENT COMPOSITION FRAME — CRITICAL: The full 1:1 canvas is ONLY a premium ingredient still-life "
-        f"({ing_txt}) edge-to-edge — textures, slices, droplets, powders, leaves, honey, oils as appropriate. "
-        "NO sellable product, NO bottle, NO box, NO pump/cap from the SKU, NO brand packaging, NO mini product prop. "
-        "Shoppers already see the SKU on other listing frames; this frame is 100% ingredient story. "
-        f"Optional minimal on-image callouts in {on_img} (2–6 word tags max), no Chinese unless exact packaging "
-        "from reference on another frame. Single photograph, NOT a collage grid or split panels."
-    )
+    from generation.services.visual_impact_direction import build_ingredient_contract
+
+    return build_ingredient_contract(plan)["lock_en"]
 
 
 def shot_is_ingredient_composition_frame(shot: dict) -> bool:

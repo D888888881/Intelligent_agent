@@ -1642,6 +1642,161 @@ body.auth-page.chatgpt-theme {
   display: block;
 }
 
+.admin-models-panel {
+  width: min(860px, 100%);
+  max-height: min(88vh, 820px);
+}
+
+.admin-models-section-title {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.admin-models-defaults {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-medium);
+  border-radius: 12px;
+  background: var(--bg-hover);
+}
+
+.admin-models-defaults-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.admin-models-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.admin-models-env-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+.admin-models-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.admin-models-tab {
+  border: 1px solid var(--border-medium);
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.admin-models-tab.is-active {
+  background: var(--accent, #3b82f6);
+  border-color: transparent;
+  color: #fff;
+}
+
+.admin-models-add-form {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr auto auto;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.admin-models-add-form .hidden {
+  display: none;
+}
+
+.admin-models-table-wrap {
+  overflow: auto;
+  max-height: min(42vh, 360px);
+  border: 1px solid var(--border-medium);
+  border-radius: 12px;
+}
+
+.admin-models-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.admin-models-table th,
+.admin-models-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-medium);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.admin-models-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-elevated);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.admin-models-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-models-actions button {
+  border: 1px solid var(--border-medium);
+  background: transparent;
+  color: var(--text-primary);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.admin-models-actions button:hover {
+  background: var(--bg-hover);
+}
+
+.admin-models-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+}
+
+.admin-models-tag.default {
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+}
+
+.admin-models-tag.custom {
+  background: rgba(34, 197, 94, 0.16);
+  color: #86efac;
+}
+
+.admin-models-tag.off {
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+}
+
+@media (max-width: 720px) {
+  .admin-models-defaults-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-models-add-form {
+    grid-template-columns: 1fr;
+  }
+}
+
 .admin-usage-models {
   font-size: 12px;
   line-height: 1.45;
@@ -2416,6 +2571,68 @@ html[data-theme="light"] .theme-switch-btn.is-active {
 
 .gen-plan-btn-primary:hover {
   filter: brightness(1.05);
+}
+
+.gen-plan-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.gen-profile-editor {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  display: grid;
+  gap: 10px;
+}
+
+.gen-profile-editor.hidden {
+  display: none;
+}
+
+.gen-profile-editor h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.gen-profile-editor .hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.gen-profile-editor label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.gen-profile-editor input,
+.gen-profile-editor textarea {
+  width: 100%;
+  border: 1px solid var(--border-medium);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: inherit;
+}
+
+.gen-profile-editor textarea {
+  min-height: 64px;
+  resize: vertical;
+}
+
+.gen-profile-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .gen-status-line {

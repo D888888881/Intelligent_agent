@@ -10,6 +10,8 @@ def _creative_summary(plan: dict) -> dict:
     return {
         "creative_concept_id": plan.get("creative_concept_id"),
         "creative_concept_label_zh": plan.get("creative_concept_label_zh"),
+        "creative_plugin_id": plan.get("creative_plugin_id"),
+        "creative_main_direction_zh": (plan.get("creative_main_direction_zh") or "")[:120],
         "creative_dimension_matrix": plan.get("creative_dimension_matrix"),
         "creative_history_count": len(plan.get("creative_history") or []),
         "visual_batch_index": plan.get("visual_batch_index"),

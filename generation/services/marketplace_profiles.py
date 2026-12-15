@@ -237,7 +237,7 @@ def coerce_generation_for_marketplace(
     if not prof:
         return image_count, plan_template
     tpl = (plan_template or "auto").strip()
-    locked = {"reference_guided", "photo_refine"}
+    locked = {"reference_guided", "photo_refine", "user_brief_direct"}
     if tpl in locked:
         return image_count, tpl
     if tpl in ("auto", "generic", "") or tpl in ("tk_mx_ecommerce_9", "amazon_listing_7"):
@@ -288,14 +288,16 @@ def apply_marketplace_profile(plan: dict, marketplace_id: str | None) -> dict:
     plan["marketplace_id"] = mid
     plan["marketplace_label_zh"] = prof["label_zh"]
     plan["listing_platform"] = prof["platform"]
-    plan["locale"] = prof["locale"]
-    plan["on_image_language"] = prof["on_image_language"]
-    plan["on_image_text_mandate_en"] = prof["on_image_text_mandate_en"]
-    plan["listing_typography_mandate_en"] = prof["listing_typography_mandate_en"]
+    # 站点只提供场景地理与版式；图上语言一律由输入框「图中文字使用…」决定，这里不写死默认语。
     plan["scene_geo_en"] = prof["scene_geo_en"]
     plan["scene_geo_adj_en"] = prof["scene_geo_adj_en"]
     if prof.get("doctrine_zh"):
         plan["listing_image_doctrine"] = prof["doctrine_zh"]
+    # 保留模板语种仅作未点名时的参考，真正生效前由 apply_prompt_on_image_language 覆盖/清空
+    plan["marketplace_locale_hint"] = prof["locale"]
+    plan["marketplace_on_image_language_hint"] = prof["on_image_language"]
+    plan["on_image_text_mandate_en"] = prof["on_image_text_mandate_en"]
+    plan["listing_typography_mandate_en"] = prof["listing_typography_mandate_en"]
 
     text_fields = (
         "prompt_en",

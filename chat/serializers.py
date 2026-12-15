@@ -53,7 +53,6 @@ class MessageSerializer(serializers.ModelSerializer):
                 from generation.services.job_recovery import refresh_generation_job_state
 
                 job = refresh_generation_job_state(job)
-                data["content"] = _assistant_status_text(job)
                 meta["generation_phase"] = job.status
                 meta["completed_count"] = job.completed_count
                 meta["image_count"] = job.image_count
@@ -63,6 +62,26 @@ class MessageSerializer(serializers.ModelSerializer):
                 )
                 meta["awaiting_generation_confirm"] = awaiting
                 meta["plan_preview_mode"] = awaiting
+                summary = (plan.get("planning_summary") or meta.get("planning_summary") or "").strip()
+                if awaiting:
+                    # 待确认时必须展示完整策划，不能被状态短句盖住
+                    if summary:
+                        meta["planning_summary"] = summary
+                        meta["plan_ready"] = True
+                        hint = (
+                            "\n\n——\n确认策划无误后，点击下方 **「开始生图」**。"
+                            "也可 **「修改产品理解」** 手改商品/卖点，或点 **「仅优化卖点」** "
+                            "让系统自动重分析（不会直接生图）。"
+                        )
+                        data["content"] = summary + hint
+                    else:
+                        data["content"] = (
+                            f"已完成 {job.image_count} 条 Listing 主图策划，请确认后开始生图。"
+                        )
+                else:
+                    data["content"] = _assistant_status_text(job)
+                    if summary and job.status == GenerationJob.Status.PENDING:
+                        meta["planning_summary"] = summary
                 if job.status == GenerationJob.Status.QUEUED:
                     qp = queue_position(job)
                     if qp is not None:

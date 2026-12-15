@@ -160,7 +160,9 @@ def apply_amazon_feature_demo_frame(plan: dict) -> dict:
     shot = _shot_at_index(plan, 6)
     if not shot or (shot.get("role") or "") != "ease_objection":
         return plan
-    lang = (plan.get("on_image_language") or "English").strip()
+    from generation.services.listing_copy_language import on_image_language_label
+
+    lang = on_image_language_label(plan) or "the language named in the user prompt"
     lock = (
         "AMAZON FRAME 6 — Feature demonstration: show the product actively proving its core function "
         "(pour, spray, apply, open, assemble, power-on, output visible) in ONE photograph. "

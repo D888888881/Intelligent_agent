@@ -38,14 +38,19 @@ def run_layer2_category_strategy(
 
     marketing_strategy = build_marketing_strategy(product_analysis, user_prompt)
 
+    from generation.services.listing_copy_language import parse_on_image_language_from_prompt
+
+    lang_spec = parse_on_image_language_from_prompt(user_prompt)
     category_strategy = {
         "marketplace_id": mid,
         "marketplace_label_zh": prof.get("label_zh"),
         "platform": prof.get("platform"),
         "plan_template": prof.get("plan_template"),
         "image_count": prof.get("image_count"),
-        "locale": prof.get("locale"),
-        "on_image_language": prof.get("on_image_language"),
+        # 图上语言只认输入框；未点名时不回填站点默认语
+        "locale": (lang_spec or {}).get("locale") or "",
+        "on_image_language": (lang_spec or {}).get("on_image_language") or "",
+        "on_image_language_source": (lang_spec or {}).get("source") or "unspecified",
         "category_bucket": category_bucket,
         "visual_style": _visual_style_for_category(category_bucket),
         "marketing_focus": (

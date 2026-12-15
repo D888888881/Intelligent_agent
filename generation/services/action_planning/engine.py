@@ -13,7 +13,7 @@ from generation.services.action_planning.role_allow import allowed_action_ids_fo
 from generation.services.beauty_personal_care import plan_uses_beauty_action_pool
 
 
-SKIP_TEMPLATES = frozenset({"reference_guided", "photo_refine"})
+SKIP_TEMPLATES = frozenset({"reference_guided", "photo_refine", "user_brief_direct"})
 
 
 def _category_is_beauty(plan: dict) -> bool:
@@ -128,6 +128,19 @@ def apply_action_planning(plan: dict, *, job=None) -> dict:
         shot["primary_action_id"] = picked
         shot["action_master_zh"] = display_label_zh(picked, beauty=beauty)
         shot["action_tier"] = meta.get("tier") or "safe"
+        contract = (plan.get("product_analysis") or {}).get("correct_usage") or {}
+        if (
+            isinstance(contract, dict)
+            and contract.get("lock_en")
+            and picked in ("G05", "G08", "B11")
+        ):
+            from generation.services.correct_usage_contract import in_use_action_lock_en
+
+            lock = (
+                f"{in_use_action_lock_en(contract)} "
+                f"Base action {picked}: seated/standing on-body dual-grip use only; "
+                "never plank or floor support."
+            )
         shot["product_action_lock_en"] = lock
         if picked == "B07":
             from generation.services.ingredient_frame_policy import build_ingredient_frame_lock_en

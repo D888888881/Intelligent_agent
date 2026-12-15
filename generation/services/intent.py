@@ -83,6 +83,13 @@ def wants_reference_guided(prompt: str, *, reference_attachment_count: int = 0) 
     return False
 
 
+def wants_user_brief_direct(prompt: str) -> bool:
+    """用户已提供可执行的完整分镜长文 → 直出，不套 TK/Amazon 职能模板。"""
+    from generation.services.user_brief_direct import looks_like_complete_user_brief
+
+    return looks_like_complete_user_brief(prompt)
+
+
 def user_intent_snippet(prompt: str, max_len: int = 600) -> str:
     text = (prompt or "").strip()
     if not text:
@@ -172,12 +179,19 @@ def resolve_generation_params(
 
     text = user_intent_snippet(prompt) or (prompt or "")
 
+    # 完整提示词直出优先于站点模板 / TK 九职能
+    if tpl in ("auto", "generic") and wants_user_brief_direct(prompt):
+        from generation.services.user_brief_direct import infer_image_count_from_brief
+
+        tpl = "user_brief_direct"
+        count = infer_image_count_from_brief(prompt, fallback=count)
+
     if tpl in ("auto", "generic") and wants_reference_guided(
         prompt, reference_attachment_count=reference_attachment_count
     ):
         tpl = "reference_guided"
 
-    if wants_ecommerce_bundle(prompt) and tpl not in ("reference_guided",):
+    if wants_ecommerce_bundle(prompt) and tpl not in ("reference_guided", "user_brief_direct"):
         if parsed is not None and parsed >= 2:
             count = parsed
         elif count < 2 and _ECOM_NINE.search(text):
@@ -192,7 +206,7 @@ def resolve_generation_params(
                     tpl = "tk_mx_ecommerce_9"
             elif tpl == "photo_refine":
                 tpl = "auto"
-    elif wants_image_refine(prompt):
+    elif wants_image_refine(prompt) and tpl != "user_brief_direct":
         if tpl == "auto":
             tpl = "photo_refine"
         if parsed is None:
@@ -221,6 +235,8 @@ def detect_plan_template(
     reference_attachment_count: int = 0,
 ) -> str | None:
     text = user_intent_snippet(prompt) or (prompt or "")
+    if wants_user_brief_direct(prompt):
+        return "user_brief_direct"
     if wants_image_refine(prompt) and image_count == 1 and not wants_ecommerce_bundle(prompt):
         return "photo_refine"
     if wants_reference_guided(prompt, reference_attachment_count=reference_attachment_count):

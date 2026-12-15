@@ -10,7 +10,9 @@ from generation.services.product_listing_narrative import (
 )
 from generation.services.product_usage_semantics import (
     BODY_BATH_KW,
+    BODY_CARE_DEVICE_KW,
     BODY_WASH_STRONG_KW,
+    CALLUS_CARE_KW,
     DEODORANT_KW,
     HAIR_STRONG_KW,
     HAND_BODY_KW,
@@ -22,6 +24,8 @@ from generation.services.product_usage_semantics import (
     WEARABLE_KW,
     ZONE_PROFILES,
     _packaging_implies_body_wash,
+    is_body_care_device,
+    is_callus_care,
     is_facial_exfoliation,
 )
 from generation.services.tool_product_scene import is_handheld_tool, tool_scene
@@ -30,7 +34,9 @@ _SYSTEM_HINT = re.compile(r"\[系统提示\][\s\S]*$")
 _LISTING_BOILER = re.compile(
     r"帮我(?:分析|制作|生成)|制作\s*\d+\s*张|商品主图|商品白底图|商品详情图|"
     r"不要拼图|多视角展示|图中文字使用[^，。；]*|面向\s*TikTok\s*Shop[^，。；]*|"
-    r"包括\s*1\s*张[^。]*|白底图|详情图",
+    r"包括\s*1\s*张[^。]*|白底图|详情图|"
+    r"分析该商品的作用(?:和卖点)?|分析(?:一下)?(?:商品)?(?:的)?(?:作用|卖点)|"
+    r"\d+\s*张(?:商品)?(?:主图|详情图|白底图)?",
     re.I,
 )
 _COLOR_ASK = re.compile(r"多色|几种颜色|多个颜色|配色|colorways|multiple\s+colors", re.I)
@@ -52,9 +58,11 @@ _SOFA_EXCLUDE_RE = re.compile(
     r"防污|清洁剂|sofa\s*pad|沙发垫",
     re.I,
 )
-_THIS_IS = re.compile(r"这是(?:一个|一款|一台|一只|一件)?\s*([^，。,；;]{2,30})")
+_THIS_IS = re.compile(
+    r"(?:这是|这款产品是|这款是|本品是)(?:一个|一款|一台|一只|一件)?\s*([^，。,；;]{2,40})"
+)
 _VAGUE_NAME = re.compile(r"^(这个|那个|很好用|好用|产品|商品|东西|本品)$")
-_TRAILING_DEBRIS = re.compile(r"(的作用|作用|9\s*张|分析|帮我).*$")
+_TRAILING_DEBRIS = re.compile(r"(的作用|作用|9\s*张|分析|帮我|用在身上).*$")
 _FRAME4_CAPTION = (
     "One short benefit caption is allowed. "
     "No antes, después, before, after, or stage labels on the image."
@@ -115,6 +123,8 @@ _ZONE_ORDER = (
     "wearable",
     "hand_wash",
     "nail_fungus",
+    "callus_care",
+    "body_care_device",
     "body_deo",
     "home_clean",
     "oral",
@@ -127,6 +137,8 @@ _ZONE_PATTERNS = {
     "wearable": WEARABLE_KW,
     "hand_wash": HAND_WASH_KW,
     "nail_fungus": NAIL_FUNGUS_KW,
+    "callus_care": CALLUS_CARE_KW,
+    "body_care_device": BODY_CARE_DEVICE_KW,
     "body_deo": DEODORANT_KW,
     "home_clean": HOME_CLEAN_KW,
     "oral": ORAL_KW,
@@ -136,16 +148,18 @@ _ZONE_PATTERNS = {
     "skin_face": SKIN_FACE_KW,
 }
 _FOREIGN = {
-    "body_bath": (HAIR_STRONG_KW, DEODORANT_KW, ORAL_KW, NAIL_FUNGUS_KW, HOME_CLEAN_KW),
-    "hair": (BODY_WASH_STRONG_KW, DEODORANT_KW, ORAL_KW, NAIL_FUNGUS_KW),
-    "body_deo": (HAIR_STRONG_KW, BODY_WASH_STRONG_KW, ORAL_KW, NAIL_FUNGUS_KW),
-    "handheld_tool": (DEODORANT_KW, HAIR_STRONG_KW, BODY_WASH_STRONG_KW, SKIN_FACE_KW, ORAL_KW),
-    "skin_face": (HAIR_STRONG_KW, DEODORANT_KW, BODY_WASH_STRONG_KW, ORAL_KW),
+    "body_bath": (HAIR_STRONG_KW, DEODORANT_KW, ORAL_KW, NAIL_FUNGUS_KW, HOME_CLEAN_KW, CALLUS_CARE_KW, BODY_CARE_DEVICE_KW),
+    "hair": (BODY_WASH_STRONG_KW, DEODORANT_KW, ORAL_KW, NAIL_FUNGUS_KW, CALLUS_CARE_KW, BODY_CARE_DEVICE_KW),
+    "body_deo": (HAIR_STRONG_KW, BODY_WASH_STRONG_KW, ORAL_KW, NAIL_FUNGUS_KW, CALLUS_CARE_KW, BODY_CARE_DEVICE_KW),
+    "handheld_tool": (DEODORANT_KW, HAIR_STRONG_KW, BODY_WASH_STRONG_KW, SKIN_FACE_KW, ORAL_KW, CALLUS_CARE_KW, BODY_CARE_DEVICE_KW),
+    "skin_face": (HAIR_STRONG_KW, DEODORANT_KW, BODY_WASH_STRONG_KW, ORAL_KW, CALLUS_CARE_KW, BODY_CARE_DEVICE_KW),
+    "callus_care": (HAIR_STRONG_KW, DEODORANT_KW, BODY_WASH_STRONG_KW, ORAL_KW, SKIN_FACE_KW, BODY_CARE_DEVICE_KW),
+    "body_care_device": (HAIR_STRONG_KW, DEODORANT_KW, BODY_WASH_STRONG_KW, ORAL_KW, SKIN_FACE_KW, HOME_CLEAN_KW),
     "oral": (HAIR_STRONG_KW, DEODORANT_KW, BODY_WASH_STRONG_KW),
     "nail_fungus": (HAIR_STRONG_KW, DEODORANT_KW, BODY_WASH_STRONG_KW),
     "home_clean": (HAIR_STRONG_KW, DEODORANT_KW, SKIN_FACE_KW),
     "hand_wash": (HAIR_STRONG_KW, DEODORANT_KW),
-    "body_hand": (HAIR_STRONG_KW, DEODORANT_KW, ORAL_KW),
+    "body_hand": (HAIR_STRONG_KW, DEODORANT_KW, ORAL_KW, CALLUS_CARE_KW, BODY_CARE_DEVICE_KW),
     "wearable": (HAIR_STRONG_KW, DEODORANT_KW, BODY_WASH_STRONG_KW),
 }
 _STRUCTURE = {
@@ -155,6 +169,14 @@ _STRUCTURE = {
     "handheld_tool": re.compile(r"handle|grip|tip|pen|tool|按钮|焊|手柄|刀头|屏幕", re.I),
     "oral": re.compile(r"tube|paste|brush|管|牙膏|牙刷", re.I),
     "skin_face": re.compile(r"bottle|jar|dropper|pump|瓶|泵|膏", re.I),
+    "callus_care": re.compile(
+        r"handle|grip|head|roller|file|device|tool|手柄|刀头|磨头|滚头|充电|按钮|机身",
+        re.I,
+    ),
+    "body_care_device": re.compile(
+        r"handle|grip|loop|ring|screen|display|button|dual|双环|双握|屏|按键|充电|机身",
+        re.I,
+    ),
     "home_clean": re.compile(r"bottle|spray|瓶|喷", re.I),
     "wearable": re.compile(r"fabric|scarf|cloth|围巾|布", re.I),
     "nail_fungus": re.compile(r"bottle|pen|brush|瓶|笔|刷", re.I),
@@ -168,6 +190,8 @@ _INFERRED_ZH = {
     "hair": ["发丝更顺", "减少毛躁", "看起来有光泽"],
     "body_deo": ["腋下干爽", "全天清新", "衣物少留白痕"],
     "skin_face": ["肤感更光滑", "看起来更有光泽", "日常护理方便"],
+    "callus_care": ["脚跟更光滑", "硬皮打磨干净", "手脚护理方便"],
+    "body_care_device": ["双握孔好握", "屏显模式可见", "贴身震动护理"],
     "oral": ["口气清新", "牙齿看起来更干净", "使用后清爽"],
     "body_hand": ["皮肤更柔软", "吸收后不黏", "日常滋润"],
     "hand_wash": ["手部洗得干净", "泡沫容易冲掉", "用后清爽"],
@@ -182,6 +206,8 @@ _INFERRED_EN = {
     "hair": ["Smoother hair", "Less frizz", "Visible shine"],
     "body_deo": ["Fresh underarm", "All-day freshness", "Less white marks"],
     "skin_face": ["Smoother feel", "Healthier-looking glow", "Easy daily care"],
+    "callus_care": ["Smoother heels", "Hard skin filed away", "Easy foot or hand care"],
+    "body_care_device": ["Dual grip", "Visible screen", "On-body care"],
     "oral": ["Fresh breath", "Cleaner-looking teeth", "Fresh finish"],
     "body_hand": ["Softer skin", "Not sticky", "Daily moisture"],
     "hand_wash": ["Clean hands", "Foam rinses off", "Fresh finish"],
@@ -204,6 +230,24 @@ _META = {
     "hair": ("美妆个护", "头发护理", "护发产品", "护理头发", "作用于发丝", "瓶装", "瓶身、喷或涂在头发上、发丝状态"),
     "body_deo": ("美妆个护", "身体护理", "除臭产品", "保持腋下干爽", "涂在腋下", "膏体或喷雾", "包装、涂抹腋下、干爽效果"),
     "skin_face": ("美妆个护", "面部护理", "面部护理产品", "护理面部皮肤", "作用于面部", "瓶装或罐装", "包装、面部使用、肤感效果"),
+    "callus_care": (
+        "美妆个护",
+        "手足角质护理",
+        "角质打磨器",
+        "打磨脚上或手上的硬皮角质",
+        "磨头接触脚跟、脚底或手掌，禁止上脸",
+        "手持电动打磨器",
+        "机身、磨脚跟或手掌、硬皮变光滑",
+    ),
+    "body_care_device": (
+        "美妆个护",
+        "身体震动护理",
+        "筋膜环 / 身体震动护理器",
+        "双手握住设备，把震动接触面贴在身体软组织上护理",
+        "双手握持，接触面贴身，设备不承重，禁止撑地",
+        "双环手持震动护理器",
+        "机身、双握孔、屏显、坐姿或站立贴身使用",
+    ),
     "oral": ("美妆个护", "口腔护理", "口腔护理产品", "清洁口腔", "作用于牙齿", "管装或支装", "包装、清洁牙齿、清爽效果"),
     "body_hand": ("美妆个护", "身体护理", "身体乳或护手霜", "滋润手部或身体皮肤", "涂在皮肤上", "瓶装或管装", "包装、涂抹、滋润效果"),
     "hand_wash": ("美妆个护", "手部清洁", "洗手液", "清洁双手", "按压取液后洗手", "泵头瓶装", "瓶身、按压、手部泡沫"),
@@ -218,6 +262,8 @@ _ZONE_QUESTION = {
     "hair": "头发护理",
     "body_deo": "腋下除臭",
     "skin_face": "面部护理",
+    "callus_care": "手脚角质打磨",
+    "body_care_device": "贴身震动护理器具",
     "oral": "口腔护理",
     "body_hand": "手部或身体滋润",
     "hand_wash": "洗手",
@@ -227,6 +273,24 @@ _ZONE_QUESTION = {
     "handheld_tool": "手持工具",
     "generic": "当前看到的商品",
 }
+
+_CALLUS_FRAME4_EN = (
+    "ONE photo of this callus file. "
+    "COMPARISON SUBJECT: a heel, sole, or palm. "
+    "LEFT: thick rough callused skin on that foot or hand area. "
+    "RIGHT: the same area smoother after filing with this device. "
+    "The device is visible. FORBIDDEN: face, cheeks, forehead."
+)
+_CALLUS_FRAME4_ZH = "同一只脚跟或手掌：左边硬皮粗糙，右边用这台角质打磨机打磨后更光滑。禁止磨脸。"
+_BODY_DEVICE_FRAME4_EN = (
+    "ONE photo of this handheld body-care device. "
+    "COMPARISON SUBJECT: soft body tissue during correct use. "
+    "LEFT: the area feels tense before use. "
+    "RIGHT: the same area looks more relaxed after a short handheld session. "
+    "Adult sits or stands; both hands hold the dual grips; device is not load-bearing. "
+    "FORBIDDEN: plank, push-up, floor support, fat-burn waist shrink claims."
+)
+_BODY_DEVICE_FRAME4_ZH = "坐姿或站立正确贴身使用：左边肌肉紧绷，右边短暂护理后更放松。禁止平板支撑/撑地，不写燃脂减围。"
 
 
 def user_product_facts(user_prompt: str) -> str:
@@ -261,6 +325,12 @@ def extract_named_product(user_prompt: str) -> str:
         return "沙发套"
     if is_sofa_product(facts):
         return "沙发"
+    if is_callus_care(facts):
+        return "角质打磨机" if re.search(r"打磨|磨脚|file|grinder", facts, re.I) else "手足角质护理器"
+    if is_body_care_device(facts):
+        if re.search(r"筋膜枪|massage\s*gun", facts, re.I):
+            return "筋膜枪"
+        return "塑性震脂筋膜环" if "筋膜环" in facts or "震脂" in facts else "身体震动护理器"
     match = _THIS_IS.search(facts)
     if not match:
         return ""
@@ -290,7 +360,13 @@ def matching_zones(blob: str) -> list[str]:
         hits.append("body_bath")
     elif "body_bath" not in hits and "hair" not in hits and BODY_BATH_KW.search(blob):
         hits.append("body_bath")
-    if is_facial_exfoliation(blob) and "skin_face" not in hits and "hair" not in hits:
+    if is_callus_care(blob) and "callus_care" not in hits:
+        hits.append("callus_care")
+        hits = [h for h in hits if h != "skin_face"]
+    if is_body_care_device(blob) and "body_care_device" not in hits:
+        hits.append("body_care_device")
+        hits = [h for h in hits if h not in ("handheld_tool", "skin_face")]
+    elif is_facial_exfoliation(blob) and "skin_face" not in hits and "hair" not in hits:
         hits.append("skin_face")
     return hits
 
@@ -560,6 +636,31 @@ def build_product_function_profile(analysis: dict | None, user_prompt: str = "")
         frame4_en = _IN_USE_EN
         frame4_zh = "展示商品正在被使用。"
 
+    if zone == "callus_care" and not frame4_en:
+        frame4_en = _CALLUS_FRAME4_EN
+        frame4_zh = _CALLUS_FRAME4_ZH
+        if not image_dir_override:
+            image_dir_override = "机身、磨脚跟或手掌、硬皮变光滑"
+        if not core_en_override:
+            core_en_override = (
+                "A callus file for feet or hands. It files hard skin on heels, soles, or palms — never the face"
+            )
+        if not core_override:
+            core_override = "打磨脚上或手上的硬皮角质，禁止上脸"
+    if zone == "body_care_device" and not frame4_en:
+        frame4_en = _BODY_DEVICE_FRAME4_EN
+        frame4_zh = _BODY_DEVICE_FRAME4_ZH
+        if not image_dir_override:
+            image_dir_override = "机身、双握孔、屏显、坐姿或站立贴身使用"
+        if not core_en_override:
+            core_en_override = (
+                "A handheld body-care ring. Hold with both hands and press to soft tissue — never a floor support"
+            )
+        if not core_override:
+            core_override = "双手握住设备，把震动接触面贴在身体软组织上护理，设备不承重"
+        if not identity_override:
+            identity_override = named or "筋膜环 / 身体震动护理器"
+
     if grade == "C":
         zone = "generic"
         lock = False
@@ -607,6 +708,11 @@ def build_product_function_profile(analysis: dict | None, user_prompt: str = "")
         es = ["Sofá renovado", "Funda a medida", "Cambio de look"]
         pt = ["Sofá renovado", "Capa sob medida", "Novo visual"]
         en = ["Sofa looks renewed", "Fitted cover", "Fresh look"]
+    elif zone == "body_care_device":
+        inferred_zh = list(_INFERRED_ZH["body_care_device"])
+        es = ["Doble agarre", "Pantalla visible", "Uso sobre el cuerpo"]
+        pt = ["Agarre duplo", "Tela visível", "Uso no corpo"]
+        en = ["Dual grip", "Visible screen", "On-body care"]
     else:
         es, pt, en = _localized_claims(zone, f"{evidence} {filename}")
     names = _listed(analysis.get("upload_name_list"))
@@ -641,13 +747,25 @@ def build_product_function_profile(analysis: dict | None, user_prompt: str = "")
         "product_named": product_named,
         "frame4_comparison_en": frame4_en,
         "frame4_zh": frame4_zh,
+        "contact_site_en": (
+            "feet or hands only"
+            if zone == "callus_care"
+            else "soft body tissue, device not load-bearing"
+            if zone == "body_care_device"
+            else ""
+        ),
         "verified_facts": verified[:4],
         "user_claims": user_claims,
         "inferred_selling_points": inferred_zh,
         "on_image_claims_es": es,
         "on_image_claims_pt": pt,
         "on_image_claims_en": en,
-        "limitations": limitations,
+        "limitations": limitations
+        + (
+            ["不把双环画成平板支撑/俯卧撑支架", "不把品名里的震脂写成燃脂减围承诺"]
+            if zone == "body_care_device"
+            else []
+        ),
         "force_single_sku": force_single,
         "identity_source": "user_or_package" if strong_hits and grade != "C" else (
             "title" if title_hits and grade != "C" else "appearance" if grade != "C" else "ambiguous"
@@ -700,6 +818,30 @@ def stamp_function_profile(analysis: dict | None, user_prompt: str = "") -> dict
         analysis = {}
     else:
         analysis = dict(analysis)
+    existing = analysis.get("product_function_profile")
+    if isinstance(existing, dict) and existing.get("user_locked"):
+        # 用户手改优先：不再用自动档案覆盖
+        analysis["product_function_profile"] = existing
+        zone = existing.get("zone") or analysis.get("application_zone") or "generic"
+        if existing.get("lock_zone") and zone:
+            analysis["application_zone"] = zone
+            label = ZONE_PROFILES.get(zone, ZONE_PROFILES["generic"]).get("label_en") or ""
+            if label:
+                analysis["application_zone_en"] = label
+        analysis["primary_function"] = (
+            f"{existing.get('core_job')} | {existing.get('core_job_en') or existing.get('core_job')}"
+        )
+        analysis["key_selling_points"] = [
+            *existing.get("user_claims", []),
+            *[
+                item
+                for item in existing.get("inferred_selling_points") or []
+                if item not in (existing.get("user_claims") or [])
+            ],
+        ]
+        if existing.get("on_image_claims_es"):
+            analysis["spanish_headlines"] = list(existing["on_image_claims_es"])[:8]
+        return analysis
     _snapshot(analysis)
     profile = build_product_function_profile(analysis, user_prompt)
     analysis["product_function_profile"] = profile
@@ -713,6 +855,23 @@ def stamp_function_profile(analysis: dict | None, user_prompt: str = "") -> dict
     elif profile.get("grade") == "C":
         analysis["application_zone"] = "generic"
         analysis["application_zone_en"] = ZONE_PROFILES["generic"]["label_en"]
+    from generation.services.correct_usage_contract import build_correct_usage_contract
+
+    usage = build_correct_usage_contract(analysis, user_prompt)
+    if usage:
+        analysis["correct_usage"] = usage
+        analysis["application_zone"] = "body_care_device"
+        analysis["application_zone_en"] = ZONE_PROFILES["body_care_device"]["label_en"]
+        profile["zone"] = "body_care_device"
+        profile["lock_zone"] = True
+        profile["correct_usage"] = usage
+        profile["contact_site_en"] = usage.get("body_site_en") or profile.get("contact_site_en")
+        if profile.get("grade") == "C":
+            profile["grade"] = "B"
+        if not profile.get("identity_name") or profile.get("identity_name") in ("上传的商品",):
+            profile["identity_name"] = usage.get("identity_zh") or profile.get("identity_name")
+        analysis["product_function_profile"] = profile
+        zone = "body_care_device"
     zone_for_filter = zone if profile.get("lock_zone") else ""
     src = analysis.get("function_source_snapshot") or {}
     for key in (

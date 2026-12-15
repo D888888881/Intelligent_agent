@@ -59,6 +59,15 @@ def tune_plan_for_image_model(
             )
         return plan
 
+    if plan.get("plan_template") == "user_brief_direct" or plan.get("generation_mode") == "user_brief_direct":
+        plan.setdefault("reference_policy", "user_brief_identity")
+        plan.setdefault("default_reference_mode", "identity" if has_reference else "none")
+        neg = (plan.get("negative_prompt") or "").strip()
+        plan["negative_prompt"] = merge_image_text_negative(
+            neg or "collage grid nine-panel wrong SKU oversexualized"
+        )
+        return plan
+
     shots = plan.get("shots") or []
 
     if family == "banana":

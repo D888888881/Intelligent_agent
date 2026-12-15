@@ -84,6 +84,10 @@ def run_listing_pipeline(
     if marketplace_id:
         plan = apply_marketplace_profile(plan, marketplace_id)
 
+    from generation.services.listing_copy_language import apply_prompt_on_image_language
+
+    plan = apply_prompt_on_image_language(plan, job.prompt)
+
     from generation.services.aspect_ratio import merge_user_aspect_into_plan
 
     plan = merge_user_aspect_into_plan(plan, existing_plan)
@@ -160,11 +164,17 @@ def run_generic_pipeline(
     plan = merge_user_aspect_into_plan(plan, existing_plan)
 
     tpl = plan.get("plan_template") or effective_template
-    if tpl in ("reference_guided", "photo_refine"):
+    if tpl in ("reference_guided", "photo_refine", "user_brief_direct"):
         if tpl == "reference_guided":
             from generation.services.shot_plan import normalize_shot_list
 
             plan["shots"] = normalize_shot_list(plan.get("shots") or [], job.image_count, job.prompt)
+        if tpl == "user_brief_direct":
+            from generation.services.listing_copy_language import apply_prompt_on_image_language
+            from generation.services.user_brief_direct import format_user_brief_direct_preview_markdown
+
+            plan = apply_prompt_on_image_language(plan, job.prompt)
+            plan["planning_summary"] = format_user_brief_direct_preview_markdown(plan)
         pipeline["layers"]["L3_5"] = layer_snapshot(
             "L3_5_action_planning", status="skip", summary={"reason": tpl}
         )

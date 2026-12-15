@@ -181,6 +181,22 @@ def prepare_and_run_job(
 
                     ).strip()
 
+                elif effective_template == "user_brief_direct" or (
+
+                    existing_plan.get("plan_template") == "user_brief_direct"
+
+                ):
+
+                    vision_prompt = (
+
+                        f"{job.prompt}\n\n"
+
+                        "[系统提示] 完整提示词直出模式：请提取真实产品 identity（颜色组合、件数、版型结构），"
+
+                        "不要按 TK/Amazon 九职能重写卖点；多色固定套装写入 product_variants。"
+
+                    ).strip()
+
                 elif len(attachments) > 1:
 
                     vision_prompt = (
@@ -256,6 +272,10 @@ def prepare_and_run_job(
             from generation.services.reference_director import format_reference_guided_preview_markdown
 
             plan["planning_summary"] = format_reference_guided_preview_markdown(plan)
+        elif tpl == "user_brief_direct":
+            from generation.services.user_brief_direct import format_user_brief_direct_preview_markdown
+
+            plan["planning_summary"] = format_user_brief_direct_preview_markdown(plan)
 
         job.plan_json = plan
 
