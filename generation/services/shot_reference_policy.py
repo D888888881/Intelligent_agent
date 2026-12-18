@@ -47,13 +47,19 @@ def resolve_shot_reference_mode(
     if family == "gpt_image" and idx <= 2 and role in frozenset({"white_bg_catalog"}):
         return "identity"
 
-    # 纯成分镜可无图；其余创意镜仍附参考锁 SKU（机位由 mandate 约束，不抄参考角度）
+    # 成分整图：无产品参考。材质整图：挂参考锁真实纹理（提示词约束为裁切材质，不出整品）
     if shot.get("ingredient_composition_only"):
         return "none"
     if (shot.get("frame3_variant") or "") == "ingredient_composition" and role == "pain_empathy":
         return "none"
     if (shot.get("frame5_variant") or "") == "ingredient_composition" and role == "usp_secondary":
         return "none"
+    if (
+        shot.get("material_composition_only")
+        or (shot.get("frame3_variant") or "") == "material_composition"
+        or (shot.get("frame5_variant") or "") == "material_composition"
+    ):
+        return "identity"
     return "identity"
 
 

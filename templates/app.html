@@ -13,7 +13,7 @@
   </script>
   <link rel="icon" href="/favicon.ico?v={{ brand_icon_version|default:'20260416' }}" type="image/x-icon" />
   <link rel="icon" href="/brand-icon.png?v={{ brand_icon_version|default:'20260416' }}" type="image/png" sizes="64x64" />
-  <link rel="stylesheet" href="/static/css/app.css?v=20260469" />
+  <link rel="stylesheet" href="/static/css/app.css?v=20260470" />
 </head>
 <body class="chatgpt-theme">
   <div class="app-shell">
@@ -201,6 +201,23 @@
                 <option value="real_environment">真实环境背景</option>
               </select>
             </label>
+            <label class="tools-row">
+              <span>图4对比</span>
+              <select id="frame4-mode" class="tools-select" title="图4：牙膏/护肤等自动=示意前后对比；选「真实使用」可关掉对比。">
+                <option value="auto" selected>自动（牙膏等默前后对比）</option>
+                <option value="before_after">强制前后对比</option>
+                <option value="value_demo">强制真实使用（不对比）</option>
+              </select>
+            </label>
+            <label class="tools-row">
+              <span>背景色</span>
+              <span style="display:flex;gap:6px;align-items:center;flex:1;min-width:0">
+                <input type="color" id="background-color-picker" value="#f6a5c0" title="取色器（选色后自动填入右侧）" style="width:34px;height:28px;padding:0;border:none;background:none;cursor:pointer" />
+                <input type="text" id="background-color-input" class="tools-select" style="flex:1;min-width:0" maxlength="40" autocomplete="off"
+                  placeholder="留空=自动；如 红色 / 浅粉 / #FF3366 / 图2" title="可填颜色名、HEX，或「图2」= 取第 2 张上传图的背景色（该图不再当作产品参考）。白底图始终保持纯白。" />
+                <button type="button" id="background-color-clear" class="tools-select" style="padding:2px 8px" title="清除背景色">清除</button>
+              </span>
+            </label>
             <div class="tools-row tools-hint">
               <span id="active-models-hint" class="muted"></span>
             </div>
@@ -344,6 +361,7 @@
             <button type="button" id="lightbox-download-all" class="lightbox-download-all" aria-label="下载本套全部成图">
               下载全部图片
             </button>
+            <p id="lightbox-download-status" class="lightbox-download-status hidden" role="status" aria-live="polite"></p>
           </footer>
         </section>
         </div>
@@ -448,23 +466,26 @@
         <p class="docs-lead">下列为系统内置模板在策划与生图时的<strong>职能分工</strong>。每镜会结合商品分析、批次轮换与动作规划生成独立 prompt，不是简单换角度。</p>
 
         <article class="docs-template-card">
-          <h3 class="docs-h3">TikTok Shop · 墨西哥 · 9 图 <code>tk_mx_ecommerce_9</code></h3>
+          <h3 class="docs-h3">TikTok Shop · 墨西哥 · 9 图 <code>tk_mx_ecommerce_9</code>（全类目 V2.0）</h3>
+          <p class="docs-p">通用的是<strong>生图规则与购买路径</strong>，不是把美妆「成分+步骤模特」套到所有类目。2 张固定（主图+白底）+ 7 张按类目条件路由。无法确认的成分/材质/参数/功效不得虚构。</p>
           <ol class="docs-ol">
-            <li><strong>场景主图</strong>：强视觉冲击引流，可西语标题+图标，非白底。</li>
-            <li><strong>白底合规</strong>：纯白 #FFFFFF，仅产品，禁止任何营销贴纸/文案。</li>
-            <li><strong>图 3（轮换）</strong>：卖点解决对比 / 产品细节特写 / 个护成分整图（无瓶）。</li>
-            <li><strong>图 4</strong>：使用前→使用后，单图纯视觉，禁止 antes/después 等对比文字。</li>
-            <li><strong>图 5（轮换）</strong>：品类对比 / 规格 / 套装清单 / 使用步骤 / 核心功能 / 成分整图。</li>
-            <li><strong>图 6</strong>：墨西哥真实生活场景信任图，产品自然置景。</li>
-            <li><strong>图 7</strong>：目标人群使用场景（偏 UGC 真实感）。</li>
-            <li><strong>图 8</strong>：规格或套装价值呈现。</li>
-            <li><strong>图 9（轮换）</strong>：强转化收尾（日常/送礼/家庭/值得购买/卖点总结等）。</li>
+            <li><strong>图 1｜高点击引流</strong>：五路构图（强视觉 / 白底营销 / 沉浸场景 / 功能展示 / 数量价值）；白底营销 ≠ 图2。</li>
+            <li><strong>图 2｜真实商品识别</strong>：纯白 #FFFFFF，仅真实商品与配件；零营销文案。</li>
+            <li><strong>图 3｜第一核心卖点</strong>：单利益，按类目（妆效 / 容量 / 功能等）。</li>
+            <li><strong>图 4｜价值证明</strong>：真实使用/穿戴/容量/安装；默认不做虚假前后对比；有步骤需求时可浓缩步骤，无教程类目不强制。</li>
+            <li><strong>图 5｜可信度 / 类目专属价值</strong>：结构工艺材质；仅美妆个护等<strong>有依据</strong>才做成分/质地（可不出现完整商品）；箱包/服装/工具/家电走各自专属内容——禁止无依据成分图。</li>
+            <li><strong>图 6｜使用利益体验</strong>：可信效果/穿着/功能感受；≠ 图4 怎么用。</li>
+            <li><strong>图 7｜人群代入 / 场景</strong>：可本地化模特；工具/电器可选手部或真实作业场景，不强制全身模特。</li>
+            <li><strong>图 8｜购买决策</strong>：按顾虑展示规格/数量/适配/兼容/清单；无依据不编造。</li>
+            <li><strong>图 9｜转化收尾</strong>：促进下单；禁止只复读图3。</li>
           </ol>
+          <p class="docs-p"><strong>信息差异化：</strong>每镜唯一信息主题；禁止只换模特/背景重复同一卖点；完整模特场景有配额；无依据不虚构成分/规格；AI 营销文须西语（如 Contenido neto）。</p>
+          <p class="docs-p muted">硬性：产品结构锁定优先（外形/零件/比例/连接不可改）；1024×1024；9 张独立图禁拼图；西语文案；不出现 TK/墨西哥标识；每镜唯一职责。</p>
         </article>
 
         <article class="docs-template-card">
           <h3 class="docs-h3">TikTok Shop · 巴西 · 9 图</h3>
-          <p class="docs-p">职能矩阵与墨西哥九图相同，差异在<strong>图上语言为葡萄牙语（巴西）</strong>、场景默认巴西本地化。</p>
+          <p class="docs-p">全类目购买路径与墨西哥九图相同；差异在<strong>图上语言为葡萄牙语（巴西）</strong>、场景巴西本地化、不出现 TK/巴西标识。</p>
         </article>
 
         <article class="docs-template-card">
@@ -473,7 +494,7 @@
             <li><strong>白底主图</strong>：Amazon 主图规范，无营销字。</li>
             <li><strong>核心卖点</strong>：价值主图，强调购买理由。</li>
             <li><strong>规格尺寸</strong>：固定规格/容量/颜色标注。</li>
-            <li><strong>图 4（轮换）</strong>：痛点前后对比（纯视觉）↔ 真实场景代入。</li>
+            <li><strong>图 4（轮换）</strong>：默认真实使用/价值证明或场景代入；有可信转化区时才轮换痛点前后对比（纯视觉，禁对比字）。</li>
             <li><strong>图 5（轮换）</strong>：细节品质（同 MX 图 3 逻辑：卖点/特写/成分）。</li>
             <li><strong>图 6</strong>：功能演示，产品中论证效果（可手部）。</li>
             <li><strong>图 7</strong>：包装配件 / 盒内清单。</li>
@@ -568,6 +589,33 @@
         </div>
         <p id="admin-models-defaults-hint" class="admin-models-env-hint muted"></p>
       </section>
+      <section class="admin-models-defaults" aria-label="产品一致性质检">
+        <h3 class="admin-models-section-title">产品一致性质检（场景图防畸变）</h3>
+        <p class="admin-models-env-hint muted">开启后，每张含完整产品的图生成后会用识图模型对比参考图；不合格自动带纠偏指令重生成（耗时与成本增加）。默认关闭。</p>
+        <div class="admin-models-defaults-grid">
+          <label class="admin-models-field">
+            <span>质检开关</span>
+            <select id="admin-fidelity-enabled" class="admin-field-input">
+              <option value="0">关闭</option>
+              <option value="1">开启</option>
+            </select>
+          </label>
+          <label class="admin-models-field">
+            <span>通过分数线（50–100）</span>
+            <input type="number" id="admin-fidelity-threshold" class="admin-field-input" min="50" max="100" step="1" />
+          </label>
+          <label class="admin-models-field">
+            <span>最多重试次数（0–3）</span>
+            <input type="number" id="admin-fidelity-retries" class="admin-field-input" min="0" max="3" step="1" />
+          </label>
+          <label class="admin-models-field">
+            <span>场景镜参考图数（1–4）</span>
+            <input type="number" id="admin-fidelity-refs" class="admin-field-input" min="1" max="4" step="1" />
+          </label>
+          <button type="button" id="admin-fidelity-save" class="admin-btn admin-btn-approve">保存质检配置</button>
+        </div>
+        <p id="admin-fidelity-hint" class="admin-models-env-hint muted"></p>
+      </section>
       <div class="admin-models-tabs" role="tablist" aria-label="模型类型">
         <button type="button" class="admin-models-tab is-active" data-model-kind="chat" role="tab" aria-selected="true">对话模型</button>
         <button type="button" class="admin-models-tab" data-model-kind="vision" role="tab" aria-selected="false">识图模型</button>
@@ -651,6 +699,6 @@
   <script src="/static/js/markdown.js?v=20260330"></script>
   <script src="/static/js/chat-cache.js?v=20260404"></script>
   <script src="/static/js/lazy-media.js?v=20260411"></script>
-  <script src="/static/js/app.js?v=20260492"></script>
+  <script src="/static/js/app.js?v=20260494"></script>
 </body>
 </html>

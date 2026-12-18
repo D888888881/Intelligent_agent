@@ -161,6 +161,7 @@ GEN_DEFAULT_IMAGE_COUNT = int(os.getenv("GEN_DEFAULT_IMAGE_COUNT", "9"))
 GEN_MAX_IMAGE_COUNT = int(os.getenv("GEN_MAX_IMAGE_COUNT", "12"))
 GEN_MAX_REFERENCE_IMAGES = int(os.getenv("GEN_MAX_REFERENCE_IMAGES", "8"))
 GEN_MAX_QUEUE_SIZE = int(os.getenv("GEN_MAX_QUEUE_SIZE", "50"))
+# 产品一致性质检（开关/分数线/重试次数/场景参考图数）已改由超管后台「模型配置」调节，默认关闭
 # P0 角度差异：创意镜(≥3) 不附参考图，减轻抄拍摄角；关闭则恢复每镜 identity 参考
 GEN_SHOT_REF_TIERED = os.getenv("GEN_SHOT_REF_TIERED", "True").lower() in (
     "1",

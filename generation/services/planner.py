@@ -713,7 +713,7 @@ def _plan_with_openai(
 模板 tk_mx_ecommerce_9：9 张图 = 9 种「营销职能」，不是 9 次微调角度。
 
 【固定两张 — 职能不可改，仅可丰富 prompt】
-index 1 hero_hook 主图；index 2 white_bg_catalog 白底；index 4 usp_primary 固定使用前→使用后痛点对比（纯视觉，禁止对比文字）；
+index 1 hero_hook 五路主图路由（可白底营销但≠图2）；index 2 white_bg_catalog 纯白识别；index 3 第一核心卖点；index 4 价值证明（默认真实使用；仅可信转化区前后对比）；index 5 可信度；index 8 消除购买顾虑；
 index 5 usp_secondary 批次轮换（品类对比 / 规格属性 / 套装清单 / 使用步骤 / 核心功能），非固定单一对比图。
 【创意五张详情 — index 3,6,7,8,9】
 pain_empathy / trust_quality / ease_objection / value_stack / lifestyle_payoff：
@@ -940,11 +940,18 @@ def analyze_product_for_plan(
 
     try:
         analysis = analyze_products_for_ecommerce(att_list, user_prompt, vision_model=vision_model)
+        if isinstance(analysis, dict):
+            analysis["vision_failed"] = False
+            analysis["vision_model_used"] = vision_model or ""
     except Exception as exc:
         analysis = {
             "visual_identity": str(exc),
             "vision_failed": True,
+            "vision_error": str(exc)[:500],
+            "vision_model_used": vision_model or "",
             "primary_function": "",
+            # 失败时不要假装识图成功：后续文案会走弱启发式，易导致多套图雷同
+            "key_selling_points": [],
         }
     from generation.services.product_usage_semantics import attach_package_hints
 

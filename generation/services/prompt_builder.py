@@ -1,5 +1,7 @@
 """将策划 JSON 中的单镜头字段合成为发给 Grsai 的最终 prompt。"""
 
+import re
+
 from generation.services.image_text_policy import on_image_text_mandate_for_plan
 from generation.services.model_strategy import model_family, reference_prefix_for_model
 from generation.services.product_sku_guard import build_sku_anchor_block
@@ -19,8 +21,8 @@ FRAME4_COMPARISON_LEAD = (
 )
 
 FRAME4_BENEFIT_TEXT_EN = (
-    "FRAME 4 TEXT — One short benefit headline is allowed, plus one short supporting line about the same benefit. "
-    "Put the words as a quiet campaign caption outside the comparison halves. "
+    "FRAME 4 TEXT — Benefit headline PLUS supporting sentence PLUS proof chips are required "
+    "(not a lonely 2-word title). Put the caption block outside the comparison halves. "
     "FORBIDDEN on image: antes, después, before, after, 使用前, 使用后, left/right stage labels, "
     "and arrows with comparison words."
 )
@@ -61,11 +63,19 @@ def _placeholder_on_image(text: str) -> bool:
 def _generic_selling_line(text: str) -> bool:
     import re
 
+    t = (text or "").strip()
+    if re.fullmatch(r"(beneficio|claro|real|útil|util|diario|visible|sentido)s?", t, re.I):
+        return True
     return bool(
         re.search(
             r"detalle propio|uso concreto|punto\s*\d|formula estable|fórmula estable|"
-            r"textura clara|acabado uniforme|calidad premium|f[aá]cil de usar",
-            text or "",
+            r"textura clara|acabado uniforme|calidad premium|f[aá]cil de usar|"
+            r"lo que promete\s*,?\s*se ve|lo esencial de un vistazo|"
+            r"el beneficio que ya est[aá] escrito|"
+            r"el beneficio principal de este producto|"
+            r"el beneficio que importa despu[eé]s de usarlo|"
+            r"pensado para el uso diario",
+            t,
             re.I,
         )
     )
@@ -216,6 +226,7 @@ def _listing_visual_cohesion_early_block(shot: dict, plan: dict) -> str:
         "listing_design_system_en",
         "listing_unified_palette_en",
         "listing_background_variety_policy_en",
+        "background_mode_lock_en",
         "creative_intelligence_mandate_en",
         "creative_set_cohesion_en",
         "creative_color_system_lock_en",
@@ -267,9 +278,11 @@ def _listing_visual_cohesion_early_block(shot: dict, plan: dict) -> str:
             chunks.append(block)
     for key in (
         "listing_background_strategy_en",
+        "background_mode_lock_en",
         "listing_palette_lock_en",
         "hero_color_harmony_en",
         "frame_single_focus_en",
+        "reference_purpose_hint_en",
     ):
         block = (shot.get(key) or "").strip()
         if block:
@@ -278,10 +291,13 @@ def _listing_visual_cohesion_early_block(shot: dict, plan: dict) -> str:
         mode = (plan.get("background_mode") or "random").strip().lower()
         theme = (plan.get("listing_theme_color_en") or "the packaging dominant color").strip()
         if mode == "solid_virtual":
+            from generation.services.background_mode_enforce import resolve_solid_virtual_theme
+
+            theme = resolve_solid_virtual_theme(plan)
             unity = (
-                "LISTING VISUAL UNITY — One campaign, one theme color. "
-                f"Except the white catalog frame, every background is a virtual solid/gradient in {theme}. "
-                "Do not change hue between frames."
+                "LISTING VISUAL UNITY — One campaign, one virtual studio. "
+                f"Except the white catalog frame, every background is a seamless solid/gradient in {theme}. "
+                "No real rooms or locations. Do not change hue between frames."
             )
         elif mode == "real_environment":
             unity = (
@@ -366,6 +382,50 @@ def _duty_language(plan: dict) -> str:
     return on_image_language_label(plan)
 
 
+def _duty_headline_block(shot: dict, plan: dict, lang: str) -> str:
+    """Duty 早退路径必须带完整三层西语，否则模型只画短标题。"""
+    from generation.services.listing_copy_language import scrub_english_marketing_line
+    from generation.services.listing_display_copy import format_rich_copy_pin_en
+
+    pin = format_rich_copy_pin_en(shot, plan)
+    if pin:
+        return pin
+    task = shot.get("marketing_task") if isinstance(shot.get("marketing_task"), dict) else {}
+    fp = shot.get("frame_plan") if isinstance(shot.get("frame_plan"), dict) else {}
+    hl = scrub_english_marketing_line(
+        (fp.get("headline_es") or shot.get("headline_es") or task.get("headline_es") or "").strip(),
+        plan,
+    )
+    sub = (shot.get("subhead_es") or task.get("subhead_es") or "").strip()
+    bullets = shot.get("icon_bullets_es") or task.get("icon_bullets_es") or []
+    if isinstance(bullets, str):
+        bullets = [s.strip() for s in bullets.split("|") if s.strip()]
+    bullets = [str(b).strip() for b in bullets if str(b).strip()][:3]
+    claim = (fp.get("selling_point") or task.get("feature_zh") or task.get("point_name_zh") or "").strip()
+    if hl and (sub or bullets):
+        proof = " · ".join(bullets) if bullets else (claim[:60] if claim else "")
+        return (
+            f"MANDATORY ON-IMAGE COPY — Render ALL three {lang} layers exactly: "
+            f"Headline «{hl}»; Subhead «{sub[:110]}»; Proof chips: {proof}. "
+            "Headline-only layouts are FORBIDDEN."
+        )
+    if hl:
+        return (
+            f"MANDATORY ON-IMAGE COPY — Render this {lang} headline exactly: «{hl}». "
+            f"Also add a full supporting sentence and 3 proof chips about the same benefit. "
+            f"Supporting claim: «{claim[:80]}». No English marketing overlays."
+        )
+    if claim:
+        return (
+            f"MANDATORY ON-IMAGE COPY — One short {lang} headline naming «{claim[:80]}» "
+            "plus supporting sentence and 3 proof chips. No English marketing overlays."
+        )
+    return (
+        f"MANDATORY ON-IMAGE COPY — Readable {lang} headline + supporting sentence + "
+        "3 proof chips for this frame's single job."
+    )
+
+
 def _build_duty_frame_prompt(shot: dict, plan: dict) -> str:
     """使用步骤、核心功能、成分整图各自只做一件事。"""
     analysis = plan.get("product_analysis") or {}
@@ -373,38 +433,70 @@ def _build_duty_frame_prompt(shot: dict, plan: dict) -> str:
     lang = _duty_language(plan)
     variant = (shot.get("frame5_variant") or shot.get("frame3_variant") or "").strip()
     anchor = build_sku_anchor_block(plan, shot)[:280]
+    copy_bit = _duty_headline_block(shot, plan, lang)
+    fp_lock = (shot.get("frame_plan_lock_en") or "").strip()
+    lead = f"{fp_lock} " if fp_lock else ""
     if variant == "usage_steps":
         raw = analysis.get("correct_usage_steps_en") or profile.get("usage_steps") or []
         steps = [str(item).strip() for item in raw if str(item).strip()][:4]
         if not steps:
             job = (profile.get("core_job_en") or analysis.get("primary_function") or "use the product").strip()
             steps = [f"prepare {job}", f"use it for {job}", "the result is visible"]
-        sequence = " | ".join(f"{i}. {step}" for i, step in enumerate(steps, 1))
+        bullets = shot.get("icon_bullets_es") or []
+        if isinstance(bullets, list) and len(bullets) >= 2:
+            sequence = " | ".join(str(b) for b in bullets[:3])
+        else:
+            sequence = " | ".join(f"{i}. {step}" for i, step in enumerate(steps, 1))
         return (
+            f"{lead}"
             "USAGE STEPS FRAME — One refined photograph, three moments in a row, same scene and same light. "
             "Each moment is the next action of using this product. "
-            f"Captions in {lang} translate only these actions: {sequence}. "
+            f"REQUIRED ON-IMAGE CAPTIONS in {lang} (must paint Paso 1 / Paso 2 / Paso 3 chips, not title alone): {sequence}. "
+            f"{copy_bit} "
             "No second benefit, no lifestyle story, and no before-and-after. "
             "Polished commercial photography: soft light, real materials, generous spacing. "
             f"{anchor}"
         )
     if variant == "core_functions":
+        fp = shot.get("frame_plan") if isinstance(shot.get("frame_plan"), dict) else {}
         job = (
-            profile.get("core_job_en")
+            fp.get("selling_point")
+            or profile.get("core_job_en")
             or analysis.get("primary_function")
             or "the product's main use"
         )
         return (
+            f"{lead}"
             "CORE FUNCTION FRAME — The core function fills most of the picture. "
-            f"Core function: {str(job)[:240]}. "
+            f"Core function / verified claim: {str(job)[:240]}. "
+            f"{copy_bit} "
             "Show the product performing that function, large, and show the result of that function. "
-            f"One short headline in {lang} names this function. "
             "The background stays quiet. Polished commercial light, not a plain diagram and not a white catalog. "
             f"{anchor}"
         )
-    from generation.services.visual_impact_direction import build_ingredient_isolated_prompt
+    if variant == "material_composition" or shot.get("material_composition_only"):
+        from generation.services.fashion_accessories import build_material_composition_lock_en
+        from generation.services.visual_impact_direction import build_material_isolated_prompt
 
-    return f"{build_ingredient_isolated_prompt(plan, shot)} Labels in {lang} only. {anchor}"
+        lock = (shot.get("material_subject_lock_en") or "").strip() or build_material_composition_lock_en(
+            plan
+        )
+        return (
+            f"{lock} "
+            f"Optional edge craft words in {lang} only. "
+            "Single photograph, square 1:1, not a collage. "
+            f"{build_material_isolated_prompt(plan, shot)}"
+        )
+    from generation.services.visual_impact_direction import build_ingredient_isolated_prompt
+    from generation.services.ingredient_frame_policy import ingredient_no_product_pin_en
+
+    # 成分帧：禁止挂 SKU anchor / 参考产品外形
+    return (
+        f"{ingredient_no_product_pin_en()} "
+        f"{build_ingredient_isolated_prompt(plan, shot)} "
+        f"Tiny ingredient labels in {lang} only. "
+        "FORBIDDEN: any sellable product unit in frame."
+    )
 
 
 def _build_frame2_variant_lineup_prompt(plan: dict) -> str:
@@ -798,6 +890,121 @@ def _build_user_brief_direct_prompt(shot: dict, plan: dict, *, attach_reference:
 
 
 def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bool = False) -> str:
+    from generation.services.ingredient_frame_policy import (
+        ingredient_no_product_pin_en,
+        shot_is_ingredient_composition_frame,
+    )
+
+    is_ingredient = shot_is_ingredient_composition_frame(shot)
+    # 成分帧绝不挂产品参考图
+    if is_ingredient:
+        attach_reference = False
+
+    text = _build_shot_generation_prompt_body(shot, plan, attach_reference=attach_reference)
+    from generation.services.product_consistency import product_dna_prompt_block
+    from generation.services.frame_registry import registry_lock_en
+    from generation.services.listing_display_copy import format_rich_copy_pin_en
+
+    # 文案钉最前：抗 8k 截断；early-return 路径也必须带三层西语
+    rich_pin = (shot.get("rich_copy_pin_en") or "").strip() or format_rich_copy_pin_en(shot, plan)
+    if rich_pin and "【RICH COPY PIN】" not in (text or ""):
+        text = f"{rich_pin}\n\n{text}".strip()
+
+    has_frame_plan = isinstance(shot.get("frame_plan"), dict) and shot["frame_plan"].get("info_theme_id")
+    # SSOT：Frame Plan 置顶；有 Plan 时不再堆叠互相重定义职责的长锁
+    fp_lock = (shot.get("frame_plan_lock_en") or "").strip()
+    if fp_lock and "FRAME PLAN (SOLE AUTHORITY)" not in (text or ""):
+        text = f"{fp_lock}\n\n{text}".strip()
+    auth = (plan.get("listing_frame_plan_authority_en") or "").strip()
+    if auth and "FRAME PLAN AUTHORITY" not in (text or ""):
+        text = f"{auth}\n\n{text}".strip()
+    # 钉块必须压过 Frame Plan / DNA 仍留在最前（截断时优先保留）
+    if rich_pin:
+        text = re.sub(r"【RICH COPY PIN】[\s\S]*?【/RICH COPY PIN】", " ", text or "")
+        text = f"{rich_pin}\n\n{text}".strip()
+        text = re.sub(r"\s{2,}", " ", text).strip()
+    # 成分帧：禁品钉块压在最前，盖过 DNA/SKU 复刻冲动
+    if is_ingredient:
+        pin = ingredient_no_product_pin_en()
+        text = re.sub(r"【INGREDIENT NO-PRODUCT PIN】[\s\S]*?【/INGREDIENT NO-PRODUCT PIN】", " ", text or "")
+        text = f"{pin}\n\n{text}".strip()
+        text = re.sub(r"\s{2,}", " ", text).strip()
+
+    reg = registry_lock_en(shot, plan)
+    if reg and "FRAME REGISTRY —" not in (text or "") and not has_frame_plan:
+        text = f"{reg}\n\n{text}".strip()
+
+    # 有 Frame Plan 时：只保留文案语言 / 规格西语 / 卖点任务短锁，不叠 V2/Matrix/CVD 重定义
+    if has_frame_plan:
+        for v2_key, needle in (
+            ("no_english_marketing_lock_en", "NO ENGLISH MARKETING"),
+            ("spec_language_lock_en", "SPEC COPY LANGUAGE"),
+            ("hero_route_lock_en", "HERO ROUTE"),
+            ("hero_verified_claim_lock_en", "VERIFIED HERO CLAIM"),
+        ):
+            block = (shot.get(v2_key) or "").strip()
+            if block and needle not in (text or ""):
+                text = f"{block}\n\n{text}".strip()
+        # CVD 仅当未与 human_budget 冲突（frame_plan 已可能改写）
+        director = (shot.get("creative_visual_director_en") or "").strip()
+        if director and "Obey FRAME PLAN only" in director and "CREATIVE VISUAL DIRECTOR" not in (text or ""):
+            text = f"{director}\n\n{text}".strip()
+        task_lock = (shot.get("marketing_task_lock_en") or "").strip()
+        if task_lock and "MARKETING TASK — Frame" not in (text or "") and not shot.get("marketing_task_owns_prompt"):
+            text = f"{task_lock}\n\n{text}".strip()
+    else:
+        for v2_key, needle in (
+            ("info_matrix_lock_en", "INFO MATRIX —"),
+            ("marketing_job_lock_en", "V2 MARKETING JOB"),
+            ("hero_route_lock_en", "HERO ROUTE"),
+            ("v2_purchase_objection_lock_en", "V2 PURCHASE OBJECTION"),
+            ("no_english_marketing_lock_en", "NO ENGLISH MARKETING"),
+            ("spec_language_lock_en", "SPEC COPY LANGUAGE"),
+        ):
+            block = (shot.get(v2_key) or "").strip()
+            if block and needle not in (text or ""):
+                text = f"{block}\n\n{text}".strip()
+        director = (shot.get("creative_visual_director_en") or "").strip()
+        if director and "CREATIVE VISUAL DIRECTOR" not in (text or ""):
+            text = f"{director}\n\n{text}".strip()
+        task_lock = (shot.get("marketing_task_lock_en") or "").strip()
+        if task_lock and "MARKETING TASK — Frame" not in (text or ""):
+            text = f"{task_lock}\n\n{text}".strip()
+
+    usage_lock = (shot.get("usage_product_integrity_lock_en") or "").strip()
+    if usage_lock and "USAGE PRODUCT INTEGRITY LOCK" not in (text or ""):
+        text = f"{usage_lock}\n\n{text}".strip()
+    # 鞋类结构锁：仅鞋类注入，避免牙膏提示词塞 straps/soles
+    fw_lock = (shot.get("footwear_structure_lock_en") or "").strip()
+    if fw_lock and "FOOTWEAR STRUCTURE LOCK" not in (text or ""):
+        from generation.services.listing_v2_purchase_path import resolve_category_route_id
+
+        _cat = resolve_category_route_id(plan.get("product_analysis") or {}, plan.get("user_prompt") or "")
+        if _cat in ("shoes", "slippers") or "shoe" in str((plan.get("product_analysis") or {}).get("category") or "").lower():
+            text = f"{fw_lock}\n\n{text}".strip()
+    # 成分帧不挂 Product DNA（DNA 会强迫复刻管/瓶外形）
+    dna = "" if is_ingredient else product_dna_prompt_block(plan, shot)
+    # 用户指定背景色：所有模板统一在 DNA 之后锁定、文末复核（白底目录图除外）
+    from generation.services.background_color import background_color_prompt_block
+    from generation.services.background_mode_enforce import solid_virtual_prompt_block
+
+    body_has_dna = (text or "").lstrip().startswith("PRODUCT CONSISTENCY ENGINE")
+    bg_lead, bg_tail = background_color_prompt_block(shot, plan)
+    if bg_lead and "BACKGROUND COLOR LOCK" not in (text or ""):
+        text = f"{bg_lead}\n\n{text}\n\n{bg_tail}".strip()
+    # 纯颜色虚拟背景：无用户色时也必须有与颜色锁同级的类型+色底硬锁
+    sv_lead, sv_tail = solid_virtual_prompt_block(shot, plan)
+    if sv_lead and "SOLID VIRTUAL BACKGROUND LOCK" not in (text or ""):
+        text = f"{sv_lead}\n\n{text}\n\n{sv_tail}".strip()
+    # 文首必须挂完整 DNA；identity_lock 里可能已有同名优先级句，不能用全文 contains 判断
+    if dna and not body_has_dna and not is_ingredient:
+        text = f"{dna}\n\n{text}".strip()
+    from generation.services.prompt_conflict_resolver import apply_prompt_conflict_resolver
+
+    return apply_prompt_conflict_resolver(text or "", shot, plan)
+
+
+def _build_shot_generation_prompt_body(shot: dict, plan: dict, *, attach_reference: bool = False) -> str:
     try:
         _gate_idx = int(shot.get("index") or 0)
     except (TypeError, ValueError):
@@ -806,19 +1013,78 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
     _gate_tpl = (plan.get("plan_template") or "").strip()
     if _gate_tpl == "user_brief_direct":
         return _build_user_brief_direct_prompt(shot, plan, attach_reference=attach_reference)
+    if shot.get("marketing_task_owns_prompt") and shot.get("marketing_task"):
+        from generation.services.selling_point_engine import build_marketing_task_prompt
+
+        _mt = build_marketing_task_prompt(shot, plan, attach_reference=attach_reference)
+        if _mt:
+            return _mt
     if _gate_role == "white_bg_catalog" or (_gate_tpl == "tk_mx_ecommerce_9" and _gate_idx == 2):
         if _gate_idx == 2 and _listing_variant_count(plan) > 1:
             return _build_frame2_variant_lineup_prompt(plan)
         return _build_white_catalog_prompt(plan, shot)
     _duty = (shot.get("frame5_variant") or "").strip()
-    if _duty not in ("usage_steps", "core_functions", "ingredient_composition"):
-        if _gate_idx in (3, 5) and (shot.get("frame3_variant") or shot.get("layout_subtype") or "") == "ingredient_composition":
-            _duty = "ingredient_composition"
-    if _duty in ("usage_steps", "core_functions", "ingredient_composition"):
+    _theme = (shot.get("info_theme_id") or "").strip()
+    # 卖点/转化主题：禁止被材质整图或 core_functions duty 抢走（否则只剩短标题）
+    _rich_themes = {
+        "core_benefit",
+        "hero_click",
+        "felt_benefit",
+        "conversion_close",
+        "audience_scene",
+        "paste_orifice",
+        "texture_macro",
+        "structure_macro",
+        "spec_decision",
+    }
+    if _theme in _rich_themes:
+        if shot.get("material_composition_only"):
+            shot = dict(shot)
+            shot["material_composition_only"] = False
+        if _duty == "core_functions" and _theme in (
+            "paste_orifice",
+            "texture_macro",
+            "structure_macro",
+            "core_benefit",
+        ):
+            _duty = "detail_macro"
+    if _theme == "usage_steps":
+        _duty = "usage_steps"
+        shot["frame5_variant"] = "usage_steps"
+    # 成分主题 / 成分整图标记 → 强制走成分 duty（无产品）
+    if (
+        _theme == "verified_ingredient"
+        or shot.get("ingredient_composition_only")
+        or (shot.get("visual_subject") or "") == "ingredient"
+    ):
+        _duty = "ingredient_composition"
+        shot = dict(shot)
+        shot["frame5_variant" if _gate_idx == 5 else "frame3_variant"] = "ingredient_composition"
+        shot["ingredient_composition_only"] = True
+    if _duty not in ("usage_steps", "core_functions", "ingredient_composition", "material_composition"):
+        _layout = (shot.get("frame3_variant") or shot.get("layout_subtype") or "").strip()
+        if (
+            _gate_idx in (3, 5)
+            and _layout in ("ingredient_composition", "material_composition")
+            and _theme not in _rich_themes
+        ):
+            _duty = _layout
+    if shot.get("material_composition_only") and _theme not in _rich_themes and _duty != "ingredient_composition":
+        _duty = "material_composition"
+    if _duty in ("usage_steps", "core_functions", "ingredient_composition", "material_composition"):
+        # 写入 variant 供 duty builder 读取
+        if _duty == "usage_steps":
+            shot = dict(shot)
+            shot["frame5_variant"] = "usage_steps"
+        if _duty == "ingredient_composition":
+            shot = dict(shot)
+            shot["frame5_variant"] = "ingredient_composition"
+            shot["ingredient_composition_only"] = True
         return _build_duty_frame_prompt(shot, plan)
-    # 材质图：主体是纹理，短提示前置
+    # 材质图：主体是纹理，短提示前置（卖点主题除外）
     if (
         _gate_idx in (3, 5)
+        and _theme not in _rich_themes
         and (shot.get("frame3_variant") or shot.get("layout_subtype") or "") == "product_detail_macro"
     ):
         from generation.services.visual_impact_direction import build_material_isolated_prompt
@@ -860,9 +1126,23 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
     design_lock = (plan.get("listing_design_system_en") or "").strip()
     if design_lock and (plan.get("plan_template") or "") in ("tk_mx_ecommerce_9", "amazon_listing_7"):
         parts.append(design_lock)
+    # 单权威：已有 Frame Registry / marketing_task 时，不再叠旧 MATRIX LOCK（避免双任务）
+    has_registry = bool((shot.get("frame_registry_role") or shot.get("frame_mission_en") or "").strip())
+    has_mtask = bool(shot.get("marketing_task") or shot.get("marketing_task_lock_en"))
     role_supremacy = (shot.get("tk_frame_role_supremacy_en") or shot.get("tk_frame_role_preamble_en") or "").strip()
-    if role_supremacy:
+    if role_supremacy and not (has_registry or has_mtask):
         parts.append(role_supremacy)
+    elif role_supremacy and (has_registry or has_mtask):
+        # 仅保留与 Registry 不冲突的简短角色提示（去 MATRIX LOCK 头）
+        brief = re.sub(r"MATRIX LOCK[^.]*\.\s*", "", role_supremacy, count=1, flags=re.I).strip()
+        if brief and "FRAME REGISTRY" not in " ".join(parts):
+            # 图4 专责 preamble 仍需要
+            try:
+                _ri = int(shot.get("index") or 0)
+            except (TypeError, ValueError):
+                _ri = 0
+            if _ri == 4 and "FRAME 4" in brief.upper():
+                parts.append(brief)
 
     family = plan.get("image_model_family") or model_family(plan.get("image_model"))
     if attach_reference and family == "gpt_image":
@@ -885,23 +1165,35 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
     tpl_top = (plan.get("plan_template") or "").strip()
     if tpl_top == "tk_mx_ecommerce_9":
         if _idx_top == 4:
-            efficacy = (
-                (shot.get("frame4_efficacy_anchor_en") or "").strip()
-                or (plan.get("listing_product_efficacy_anchor_en") or "").strip()
-                or ((plan.get("product_analysis") or {}).get("product_efficacy_anchor_en") or "").strip()
-            )
-            auth4_top = (
-                (shot.get("frame4_authoritative_en") or "").strip()
-                or ((plan.get("product_analysis") or {}).get("frame4_authoritative_en") or "").strip()
-            )
-            if efficacy:
-                parts.append(efficacy)
-            if auth4_top:
-                parts.append(auth4_top)
-            parts.append(FRAME4_PRIORITY_GOAL_EN)
-            sp = (shot.get("frame4_visual_split_en") or "").strip()
-            if sp:
-                parts.append(sp)
+            f4v_top = (shot.get("frame4_variant") or plan.get("frame4_variant_id") or "").strip()
+            if f4v_top == "value_demonstration":
+                focus_vd = (
+                    (shot.get("frame_single_focus_en") or shot.get("composition_mandate") or "").strip()
+                )
+                if focus_vd:
+                    parts.append(focus_vd)
+                parts.append(
+                    "FRAME 4 PRIORITY — Real-use value demonstration only; "
+                    "FORBIDDEN: LEFT/RIGHT before-after halves, dull-teeth miracles, comparison labels."
+                )
+            else:
+                efficacy = (
+                    (shot.get("frame4_efficacy_anchor_en") or "").strip()
+                    or (plan.get("listing_product_efficacy_anchor_en") or "").strip()
+                    or ((plan.get("product_analysis") or {}).get("product_efficacy_anchor_en") or "").strip()
+                )
+                auth4_top = (
+                    (shot.get("frame4_authoritative_en") or "").strip()
+                    or ((plan.get("product_analysis") or {}).get("frame4_authoritative_en") or "").strip()
+                )
+                if efficacy:
+                    parts.append(efficacy)
+                if auth4_top:
+                    parts.append(auth4_top)
+                parts.append(FRAME4_PRIORITY_GOAL_EN)
+                sp = (shot.get("frame4_visual_split_en") or "").strip()
+                if sp:
+                    parts.append(sp)
         elif _idx_top not in (2, 4):
             typo_pri = (shot.get("on_image_text_non_negotiable_en") or "").strip()
             if typo_pri:
@@ -933,12 +1225,27 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
     if typo and not skip_typo_global:
         parts.append(typo)
     if shot_idx_early == 4 and (plan.get("plan_template") or "") == "tk_mx_ecommerce_9":
-        parts.append(
-            "TK FRAME 4 OUTPUT TYPE — Fixed: single-photo before→after visual contrast ONLY; "
-            "not trust lifestyle, not category compare, not hero headline layout."
-        )
+        f4v = (shot.get("frame4_variant") or plan.get("frame4_variant_id") or "").strip()
+        if f4v == "value_demonstration":
+            parts.append(
+                "TK FRAME 4 OUTPUT TYPE — Value demonstration in ONE photo "
+                "(worn-in-use / capacity / install / correct use); "
+                "NOT a before/after split, not trust lifestyle, not category compare."
+            )
+        else:
+            parts.append(
+                "TK FRAME 4 OUTPUT TYPE — Fixed: single-photo before→after visual contrast ONLY; "
+                "not trust lifestyle, not category compare, not hero headline layout."
+            )
     usp_div = _safe_text(plan.get("listing_usp_diversity_lock_en"))
-    if usp_div and not is_white_catalog and shot_idx_early not in (2, 4):
+    # 有营销任务单时 USP 总锁易与 Registry 卖点冲突，跳过（差异句已在 task 内）
+    if (
+        usp_div
+        and not is_white_catalog
+        and shot_idx_early not in (2, 4)
+        and not shot.get("marketing_task_owns_prompt")
+        and not (shot.get("marketing_task_lock_en") or "").strip()
+    ):
         parts.append(usp_div)
 
     priority_angle = _angle_placement_priority_block(shot, plan, is_white_catalog=is_white_catalog)
@@ -1060,7 +1367,9 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
                 + "."
             )
 
-    if identity_lock and not shot.get("ingredient_composition_only"):
+    if identity_lock and not (
+        shot.get("ingredient_composition_only") or shot.get("material_composition_only")
+    ):
         if family == "banana":
             parts.append(
                 "CRITICAL SKU — packaging graphics, bottle/box colors, and label must match reference "
@@ -1081,8 +1390,19 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
             from generation.services.ingredient_frame_policy import build_ingredient_frame_lock_en
 
             parts.append(build_ingredient_frame_lock_en(plan))
+    if shot.get("material_composition_only"):
+        mat_lock = (shot.get("material_subject_lock_en") or "").strip()
+        if not mat_lock:
+            from generation.services.fashion_accessories import build_material_composition_lock_en
+
+            mat_lock = build_material_composition_lock_en(plan)
+        parts.append(mat_lock)
     product_action = (shot.get("product_action_lock_en") or "").strip()
-    if product_action and not is_white_catalog:
+    if product_action and not (
+        is_white_catalog
+        or shot.get("ingredient_composition_only")
+        or shot.get("material_composition_only")
+    ):
         parts.append(product_action)
     set_actions = (plan.get("action_set_diversity_en") or "").strip()
     if set_actions:
@@ -1091,6 +1411,10 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
     comp = (shot.get("composition_mandate") or "").strip()
     if comp:
         parts.append(comp)
+    elif shot.get("material_composition_only"):
+        parts.append(
+            "COMPOSITION — Full-bleed material/structure still-life; no complete shoe or bag silhouette."
+        )
     elif shot.get("ingredient_composition_only"):
         parts.append(
             "Composition: full-bleed ingredient still-life edge-to-edge; NO sellable SKU unit; "
@@ -1142,7 +1466,22 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
                 f"color accent) plus {lang} headline zone; NOT a plain catalog packshot."
             )
     elif role == "usp_primary":
+        f4v = (shot.get("frame4_variant") or plan.get("frame4_variant_id") or "").strip()
         if (
+            not is_amazon
+            and shot_idx == 4
+            and (plan.get("plan_template") or "") == "tk_mx_ecommerce_9"
+            and f4v == "value_demonstration"
+        ):
+            parts.append(
+                "Frame type: TK INDEX 4 — product value demonstration in ONE photo "
+                "(real use / capacity / install). A short benefit caption is allowed. "
+                "NO before/after split, NO antes/después labels."
+            )
+            focus4 = (shot.get("frame_single_focus_en") or shot.get("composition_mandate") or "").strip()
+            if focus4:
+                parts.append(focus4)
+        elif (
             not is_amazon
             and shot_idx == 4
             and (plan.get("plan_template") or "") == "tk_mx_ecommerce_9"
@@ -1172,6 +1511,11 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
             parts.append(
                 f"Frame type: Amazon scene immersion — authentic {geo} daily-life usage context; "
                 "NOT before/after layout this batch."
+            )
+        elif f4v == "value_demonstration":
+            parts.append(
+                "Frame type: product value demonstration in ONE photograph; "
+                "NO before/after split; NO unsupported performance claims."
             )
         else:
             parts.append(
@@ -1371,21 +1715,43 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
                 )
 
     cast_gender = (plan.get("talent_cast_gender") or "").strip().lower()
-    skin_preset = (plan.get("cast_skin_preset") or "caucasian").strip().lower()
     cosmetics_hint = (plan.get("cosmetics_cast_hint_en") or "").strip()
-    if cast_gender == "female" and role in ("hero_hook", "pain_empathy", "usp_primary", "ease_objection", "lifestyle_payoff"):
+    # 人物门闸：human_budget/mode=none 或图1 禁止注入 MODEL GENDER（否则首图变女模刷牙）
+    try:
+        _hum_idx = int(shot.get("index") or 0)
+    except (TypeError, ValueError):
+        _hum_idx = 0
+    _budget = (shot.get("human_budget") or "").strip().lower()
+    _cast_mode = (shot.get("human_cast_mode") or "").strip().lower()
+    _allow_gender = _hum_idx != 1 and _budget not in ("none", "") and _cast_mode not in ("none", "")
+    if not _allow_gender and _budget == "" and _cast_mode in ("full", "face", "partial", "hands"):
+        _allow_gender = _hum_idx != 1
+    if (
+        _allow_gender
+        and cast_gender == "female"
+        and role in ("pain_empathy", "usp_primary", "ease_objection", "lifestyle_payoff", "trust_quality")
+    ):
         parts.append(
             "MODEL GENDER — Female-presenting adult models only; product is marketed to women. "
             "Forbidden: men, beards, or masculine faces wearing/applying this product."
         )
         if cosmetics_hint:
             parts.append(cosmetics_hint)
-    elif cast_gender == "male" and role in ("hero_hook", "pain_empathy", "usp_primary", "ease_objection", "lifestyle_payoff"):
+    elif (
+        _allow_gender
+        and cast_gender == "male"
+        and role in ("pain_empathy", "usp_primary", "ease_objection", "lifestyle_payoff", "trust_quality")
+    ):
         parts.append(
             "MODEL GENDER — Male adult models only; product is men's grooming or menswear."
         )
+    if _hum_idx == 1 or _budget == "none" or _cast_mode == "none":
+        parts.append(
+            "NO HUMAN — Product-only frame. Forbidden: models, faces, brushing portraits, lifestyle people."
+        )
 
     human_lock = (shot.get("human_model_lock") or shot.get("talent_profile_en") or "").strip()
+    skin_preset = (plan.get("cast_skin_preset") or plan.get("talent_skin_preset") or "caucasian").strip().lower()
     if human_lock:
         parts.append(human_lock if human_lock.startswith("HUMAN CAST") else f"HUMAN CAST — {human_lock}")
         roster = plan.get("talent_roster") or {}
@@ -1462,11 +1828,12 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
         parts.append(story_arc)
 
     usp_lock = (shot.get("usp_message_lock") or "").strip()
+    _ba4 = (shot.get("frame4_variant") or "") == "before_after_visual"
     if (
         usp_lock
         and not _placeholder_on_image(usp_lock)
         and not is_white_catalog
-        and shot_idx != 4
+        and (shot_idx != 4 or _ba4)
         and not _detail_macro
     ):
         parts.append(usp_lock)
@@ -1474,12 +1841,13 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
     if (
         required_txt
         and not _placeholder_on_image(required_txt)
-        and shot_idx not in (2, 4)
+        and shot_idx != 2
+        and (shot_idx != 4 or _ba4)
         and not is_white_catalog
     ):
         parts.append(required_txt)
     layout_hint = (shot.get("on_image_text_layout_en") or "").strip()
-    if layout_hint and shot_idx not in (2, 4):
+    if layout_hint and shot_idx != 2 and (shot_idx != 4 or _ba4):
         parts.append(layout_hint)
     exclusive = (shot.get("exclusive_usp_en") or "").strip()
     if exclusive and not is_white_catalog and not _placeholder_on_image(exclusive):
@@ -1512,6 +1880,11 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
         "on_image_text_non_negotiable_en",
         "frame6_benefit_lock_en",
         "frame4_model_lock_en",
+        "fashion_model_pose_lock_en",
+        "model_cast_lock_en",
+        "sku_single_colorway_lock_en",
+        "usage_product_integrity_lock_en",
+        "footwear_structure_lock_en",
         "tk_frame_role_preamble_en",
         "tk_frame_role_supremacy_en",
     ):
@@ -1538,6 +1911,11 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
     cast_mode = (shot.get("human_cast_mode") or "").strip().lower()
     mandatory_human = (shot.get("human_cast_mandatory_en") or "").strip()
     must_model = mandatory_human or shot.get("human_cast_mandatory")
+    fashion_pose = (shot.get("fashion_model_pose_lock_en") or "").strip()
+    if fashion_pose and fashion_pose not in (mandatory_human or ""):
+        parts.append(fashion_pose)
+    if plan.get("listing_fashion_diversity_en") and shot_idx in (6, 7, 9):
+        parts.append(plan["listing_fashion_diversity_en"])
     if mandatory_human:
         parts.append(mandatory_human)
     elif cast_mode == "hair" and not hair_en:
@@ -1618,7 +1996,13 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
 
         lang = on_image_language_label(plan) or "the language named in the user prompt"
         parts.append(plan.get("on_image_language_lock_en") or on_image_language_lock_clause(plan))
-        headline_es = localize_on_image_line((shot.get("headline_es") or "").strip(), plan)
+        fp = shot.get("frame_plan") if isinstance(shot.get("frame_plan"), dict) else {}
+        # Frame Plan 标题优先；禁止被「通用句过滤器」静默清空（否则整套详情图无字）
+        raw_hl = (
+            (fp.get("headline_es") or "").strip()
+            or (shot.get("headline_es") or "").strip()
+        )
+        headline_es = localize_on_image_line(raw_hl, plan)
         subhead_es = localize_on_image_line((shot.get("subhead_es") or "").strip(), plan)
         icon_bullets = shot.get("icon_bullets_es") or []
         if isinstance(icon_bullets, str):
@@ -1637,15 +2021,31 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
                 f"ON-IMAGE LANGUAGE — every marketing line is {lang} only; "
                 "do not mix Chinese, Japanese, Indonesian, or any second marketing language."
             )
-        if headline_es and not _placeholder_on_image(headline_es) and not _generic_selling_line(headline_es):
-            parts.append(
-                f"Designed {lang} title for THIS frame only. Render THIS set's TITLE TREATMENT exactly: "
-                "color block when that treatment is named, thin line only when that treatment is named. "
-                f"Bold headline: {headline_es}."
-            )
-        elif headline_es:
+        plan_owns_headline = bool((fp.get("headline_es") or "").strip())
+        if headline_es and _placeholder_on_image(headline_es):
             headline_es = ""
-        if subhead_es and not _placeholder_on_image(subhead_es) and not _generic_selling_line(subhead_es):
+        elif (
+            headline_es
+            and _generic_selling_line(headline_es)
+            and not plan_owns_headline
+        ):
+            headline_es = ""
+        if headline_es:
+            parts.append(
+                f"MANDATORY ON-IMAGE COPY — Render this {lang} headline exactly, large and high-contrast: "
+                f"«{headline_es}». "
+                "Title treatment: color block when named, thin line only when named. "
+                "FORBIDDEN: blank marketing area, English overlays, inventing a numbered code as title."
+            )
+        # display_copy 完整包优先：有副句/要点时绝不因「通用句」过滤器静默丢掉
+        has_display_pack = bool(
+            (shot.get("display_subhead_es_MX") or shot.get("subhead_es") or "").strip()
+            and (shot.get("display_bullets_es_MX") or shot.get("icon_bullets_es"))
+        )
+        keep_body = plan_owns_headline or has_display_pack
+        if subhead_es and not _placeholder_on_image(subhead_es) and (
+            keep_body or not _generic_selling_line(subhead_es)
+        ):
             if is_portuguese_listing(plan):
                 parts.append(
                     "Two-line introduction in Brazilian Portuguese, render these words exactly: "
@@ -1653,12 +2053,14 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
                 )
             else:
                 parts.append(
-                    "Two-line introduction under the headline, explaining that same benefit: "
-                    f"{subhead_es}"
+                    "REQUIRED SUBHEAD — render this full Spanish sentence under the headline "
+                    f"(do not drop it): «{subhead_es}»."
                 )
         icon_bullets = [
-            b for b in icon_bullets
-            if not _placeholder_on_image(str(b)) and not _generic_selling_line(str(b))
+            b
+            for b in icon_bullets
+            if not _placeholder_on_image(str(b))
+            and (keep_body or not _generic_selling_line(str(b)))
         ]
         if icon_bullets:
             proof = "; ".join(str(b) for b in icon_bullets[:3])
@@ -1670,14 +2072,27 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
                 )
             else:
                 parts.append(
-                    "Three proof lines under the introduction, still about that same benefit: "
+                    "REQUIRED PROOF LINES — render these three Spanish chips exactly "
+                    "(headline-only layouts are FORBIDDEN): "
                     + proof
                 )
-        parts.append(
-            "SCENE — fill the rest of the frame edge to edge: foreground, the product, and a background "
-            "with several related props. Keep every surface and prop in the set theme color. "
-            "No wide empty margin and no tiny corner label. Do not recolor this one image."
-        )
+        if headline_es and (subhead_es or icon_bullets) and not is_portuguese_listing(plan):
+            parts.append(
+                "COPY DENSITY — This frame must show a readable headline + supporting sentence + "
+                "proof chips. A lonely 2–3 word title with empty body is a FAILED layout."
+            )
+        is_ba4 = shot_idx == 4 and (shot.get("frame4_variant") or "") == "before_after_visual"
+        if is_ba4:
+            parts.append(
+                "SCENE — Dominate with the LEFT|RIGHT comparison subject. "
+                "Typography only outside the split. Do not replace the split with lifestyle brushing."
+            )
+        else:
+            parts.append(
+                "SCENE — fill the rest of the frame edge to edge: foreground, the product, and a background "
+                "with several related props. Keep every surface and prop in the set theme color. "
+                "No wide empty margin and no tiny corner label. Do not recolor this one image."
+            )
         prompt_es = localize_on_image_line(
             _safe_text(shot.get("prompt_es") or shot.get("key_message_es")),
             plan,
@@ -1688,7 +2103,7 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
             parts.append(f"On-image marketing text in {lang}: {prompt_es}")
         elif not headline_es and not prompt_es:
             fallback_es = localize_on_image_line(
-                (shot.get("assigned_primary_message_es") or "").strip(),
+                (shot.get("assigned_primary_message_es") or fp.get("selling_point") or "").strip(),
                 plan,
             )
             if fallback_es and not _placeholder_on_image(fallback_es):
@@ -1696,19 +2111,17 @@ def build_shot_generation_prompt(shot: dict, plan: dict, *, attach_reference: bo
                     f"MANDATORY render on-image {lang} text: «{fallback_es}» — "
                     "large, high-contrast, readable at mobile size."
                 )
+            elif (shot.get("hero_verified_claim_lock_en") or "").strip():
+                parts.append(shot["hero_verified_claim_lock_en"])
             elif is_portuguese_listing(plan):
                 parts.append(
-                    "ON-IMAGE PORTUGUESE — Read the words printed on THIS product in the reference photo. "
-                    "Write one Brazilian Portuguese headline for the benefit the buyer actually wants, "
-                    "a two-line reason under it, and three short proof lines about that same benefit. "
-                    "Use only words a shopper in Brazil would understand. Do not invent a numbered code as the title."
+                    "MANDATORY ON-IMAGE PORTUGUESE — Write and RENDER one short Brazilian Portuguese "
+                    "headline (3–7 words) for this frame's single job. Blank text area is forbidden."
                 )
             else:
                 parts.append(
-                    "ON-IMAGE SPANISH — Read the words printed on THIS product in the reference photo. "
-                    "Write one Mexican Spanish headline for the benefit the buyer actually wants, "
-                    "a two-line reason under it, and three short proof lines about that same benefit. "
-                    "Use only words a shopper would understand. Do not invent a numbered code as the title."
+                    "MANDATORY ON-IMAGE SPANISH — Write and RENDER one short Mexican Spanish "
+                    "headline (3–7 words) for this frame's single job. Blank text area is forbidden."
                 )
     elif shot_idx == 4:
         no4 = (shot.get("frame4_no_text_lock_en") or "").strip()
@@ -1801,6 +2214,17 @@ def build_moderation_fallback_prompt(shot: dict, plan: dict, *, with_reference: 
         es = localize_on_image_line(es, plan)
         parts.append(f"{on_image_language_label(plan)} text on image: {es}")
     parts.append("Avoid: collage, duplicate angle, policy unsafe content.")
+    from generation.services.background_color import background_color_prompt_block
+    from generation.services.background_mode_enforce import solid_virtual_prompt_block
+
+    bg_lead, bg_tail = background_color_prompt_block(shot, plan)
+    if bg_lead:
+        parts.insert(0, bg_lead)
+        parts.append(bg_tail)
+    sv_lead, sv_tail = solid_virtual_prompt_block(shot, plan)
+    if sv_lead:
+        parts.insert(0, sv_lead)
+        parts.append(sv_tail)
     return " ".join(p for p in parts if p)
 
 

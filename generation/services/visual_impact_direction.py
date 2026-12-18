@@ -102,7 +102,12 @@ def _text_list(val) -> list[str]:
     return []
 
 
-def _ingredient_names(analysis: dict) -> list[str]:
+def _ingredient_names(analysis: dict, user_prompt: str = "") -> list[str]:
+    from generation.services.ingredient_frame_policy import collect_ingredient_names
+
+    names = collect_ingredient_names(analysis, user_prompt)
+    if names:
+        return names[:6]
     return (
         _text_list(analysis.get("key_ingredients"))
         or _text_list(analysis.get("ingredients"))
@@ -120,6 +125,25 @@ def _material_focus(analysis: dict) -> str:
     texture = str(texture).strip()
     if texture:
         return texture[:280]
+    from generation.services.fashion_accessories import (
+        build_fashion_material_focus,
+        text_matches_fashion_accessories,
+    )
+
+    blob = " ".join(
+        [
+            str(analysis.get("category") or ""),
+            str(analysis.get("product_name_en") or ""),
+            str(analysis.get("primary_function") or ""),
+        ]
+    )
+    if text_matches_fashion_accessories(blob):
+        return build_fashion_material_focus(analysis)
+    from generation.services.selling_point_engine import _is_packaged_consumable
+    from generation.services.packaged_surface_gate import packaged_surface_focus_en
+
+    if _is_packaged_consumable(analysis, ""):
+        return packaged_surface_focus_en(analysis)
     zone = (analysis.get("application_zone") or "").strip()
     defaults = {
         "callus_care": "the grinding head surface and hard-skin contact texture",
@@ -128,8 +152,13 @@ def _material_focus(analysis: dict) -> str:
         "sofa": "the upholstery weave and cushion surface",
         "body_bath": "gel sheen, foam, and bottle surface finish",
         "skin_face": "cream/serum texture and package surface finish",
+        "oral": "laminated tube body and printed label finish (not leather, not fabric)",
     }
-    return defaults.get(zone, "one authentic craft zone: texture, seam, weave, cap edge, or surface finish")
+    return defaults.get(
+        zone,
+        "one authentic craft zone: coating, print finish, seam, cap edge, or surface finish "
+        "(never invent leather/fabric weave unless the SKU is fashion)",
+    )
 
 
 def choose_hero_impact(plan: dict) -> dict:
@@ -147,13 +176,23 @@ def choose_hero_impact(plan: dict) -> dict:
 
 
 def build_material_contract(plan: dict) -> dict:
+    from generation.services.packaged_surface_gate import (
+        build_packaged_material_contract,
+        is_packaged_consumable_plan,
+    )
+
+    if is_packaged_consumable_plan(plan):
+        return build_packaged_material_contract(plan)
+
     analysis = plan.get("product_analysis") or {}
     bg = _pick(_BG_RECIPES, _seed(plan), 3)
     focus = _material_focus(analysis)
     lock = (
         "MATERIAL SUBJECT FRAME — The SUBJECT is the material/texture itself, not a packshot. "
         f"Material focus (≥70% of frame): {focus}. "
-        "Show one zone only: weave, grain, coating, stitching, grinding head, metal brush, gel surface, or craft edge. "
+        "Show one zone only: coating, print finish, seam, stitching (fashion only), "
+        "grinding head, metal brush, gel surface, or craft edge. "
+        "Do NOT invent leather/grain/weave unless the SKU is a fashion accessory. "
         "The sellable product may appear only as a thin edge/corner identity anchor, or not at all. "
         f"Background recipe: {bg['en']}. "
         "Designed commercial still-life with strong light falloff and visual punch. "
@@ -167,14 +206,14 @@ def build_material_contract(plan: dict) -> dict:
         "preview_zh": f"材质主体：纹理占画幅七成以上；背景·{bg['id']}；产品最多露边角",
         "negative": (
             "full product packshot hero, centered bottle, lifestyle room, face portrait, "
-            "before after split, busy kitchen clutter"
+            "before after split, busy kitchen clutter, invented leather texture"
         ),
     }
 
 
 def build_ingredient_contract(plan: dict) -> dict:
     analysis = plan.get("product_analysis") or {}
-    names = _ingredient_names(analysis)
+    names = _ingredient_names(analysis, plan.get("user_prompt") or "")
     bg = _pick(_BG_RECIPES, _seed(plan), 5)
     comp = _pick(_ING_COMPOSITIONS, _seed(plan), 7)
     subject = "; ".join(names) if names else (
@@ -206,8 +245,10 @@ def build_ingredient_contract(plan: dict) -> dict:
 
 
 def _is_material_shot(shot: dict) -> bool:
-    vid = (shot.get("frame3_variant") or shot.get("layout_subtype") or "").strip()
-    return vid == "product_detail_macro"
+    if shot.get("material_composition_only"):
+        return True
+    vid = (shot.get("frame3_variant") or shot.get("layout_subtype") or shot.get("frame5_variant") or "").strip()
+    return vid in ("product_detail_macro", "material_composition")
 
 
 def _is_ingredient_shot(shot: dict) -> bool:
@@ -256,16 +297,34 @@ def apply_visual_impact_direction(plan: dict) -> dict:
                 shot["composition_mandate"] = f"{hero['lock_en']} {comp}".strip()
 
         if _is_material_shot(shot):
+            from generation.services.fashion_accessories import (
+                build_material_composition_lock_en,
+                shot_is_material_composition_frame,
+            )
+
+            if shot_is_material_composition_frame(shot):
+                mat_lock = build_material_composition_lock_en(plan)
+                shot["material_composition_only"] = True
+                shot["creative_visual_task_zh"] = "材质主体：纹理/结构占满画面，禁止完整鞋包外形"
+                shot["story_beat_lock"] = (
+                    "MATERIAL COMPOSITION BEAT — Texture/structure only; no full SKU unit."
+                )
+                shot["composition_density_lock"] = (
+                    "COMPOSITION DENSITY — Material ≥75% edge-to-edge; no full product silhouette."
+                )
+                shot["reference_mode"] = "none"
+            else:
+                mat_lock = material["lock_en"]
+                shot["creative_visual_task_zh"] = material["preview_zh"]
+                shot["story_beat_lock"] = (
+                    "MATERIAL BEAT — Texture/material is the hero subject; packshot is not."
+                )
+                shot["composition_density_lock"] = (
+                    "COMPOSITION DENSITY — Material fills ≥70%; designed background; tiny edge label only."
+                )
             shot["visual_subject"] = "material"
-            shot["material_subject_lock_en"] = material["lock_en"]
-            shot["creative_visual_task_zh"] = material["preview_zh"]
-            shot["frame3_content_lock"] = material["lock_en"]
-            shot["story_beat_lock"] = (
-                "MATERIAL BEAT — Texture/material is the hero subject; packshot is not."
-            )
-            shot["composition_density_lock"] = (
-                "COMPOSITION DENSITY — Material fills ≥70%; designed background; tiny edge label only."
-            )
+            shot["material_subject_lock_en"] = mat_lock
+            shot["frame3_content_lock"] = mat_lock
             neg = (shot.get("negative_extra") or "").strip()
             shot["negative_extra"] = f"{neg}, {material['negative']}".strip(", ")
 
@@ -295,11 +354,17 @@ def build_material_isolated_prompt(plan: dict, shot: dict) -> str:
     if not contract:
         contract = build_material_contract(plan)["lock_en"]
     from generation.services.listing_copy_language import is_portuguese_listing
+    from generation.services.listing_display_copy import format_rich_copy_pin_en
 
     lang = "Portuguese (Brazil)" if is_portuguese_listing(plan) else "Spanish (Mexico)"
+    pin = format_rich_copy_pin_en(shot, plan)
+    copy_bit = pin or (
+        f"REQUIRED {lang} info panel: headline + supporting sentence + 3 proof chips "
+        "(not a tiny edge word)."
+    )
     return (
-        f"{contract} "
-        f"Optional edge label in {lang} names the craft or texture only. "
+        f"{copy_bit} {contract} "
+        f"Typography in {lang} must stay readable outside the macro subject. "
         "Single photograph, square 1:1, not a collage."
     )
 

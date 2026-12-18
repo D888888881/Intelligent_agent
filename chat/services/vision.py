@@ -58,22 +58,47 @@ def attachment_to_data_url(attachment) -> str:
     return f"data:{mime};base64,{b64}"
 
 
+def _normalize_completion_token_kwargs(kwargs: dict) -> dict:
+    """新模型（如 gpt-4.1）要求 max_completion_tokens；旧模型仍用 max_tokens。"""
+    out = dict(kwargs)
+    if "max_tokens" in out and "max_completion_tokens" not in out:
+        out["max_completion_tokens"] = out.pop("max_tokens")
+    return out
+
+
 def _vision_chat_create(client, **kwargs):
     """识图网络抖动时重试，避免一次断线就把卖点换成占位标题。"""
     last_exc: Exception | None = None
-    for attempt in range(3):
-        try:
-            return client.chat.completions.create(**kwargs)
-        except Exception as exc:
-            last_exc = exc
-            msg = str(exc).lower()
-            transient = any(
-                token in msg
-                for token in ("connection", "timeout", "timed out", "temporarily", "502", "503", "504")
-            )
-            if not transient or attempt == 2:
-                raise
-            time.sleep(1.2 * (attempt + 1))
+    # 先发 max_completion_tokens；若中转站只认 max_tokens 再回退一次
+    attempts_kwargs = [
+        _normalize_completion_token_kwargs(kwargs),
+        dict(kwargs),  # 原始（可能仍带 max_tokens）
+    ]
+    # 去重：若两者相同只试一次
+    deduped: list[dict] = []
+    for item in attempts_kwargs:
+        if item not in deduped:
+            deduped.append(item)
+
+    for kw in deduped:
+        for attempt in range(3):
+            try:
+                return client.chat.completions.create(**kw)
+            except Exception as exc:
+                last_exc = exc
+                msg = str(exc).lower()
+                # 参数名不兼容：换另一套 kwargs
+                if "max_tokens" in msg and "max_completion_tokens" in msg:
+                    break
+                transient = any(
+                    token in msg
+                    for token in ("connection", "timeout", "timed out", "temporarily", "502", "503", "504")
+                )
+                if not transient or attempt == 2:
+                    if kw is deduped[-1]:
+                        raise
+                    break
+                time.sleep(1.2 * (attempt + 1))
     if last_exc:
         raise last_exc
     raise RuntimeError("识图模型未返回内容")
@@ -124,7 +149,18 @@ ECOMMERCE_PRODUCT_ANALYSIS_PROMPT = """
 字段说明：
 - product_name_en: 商品英文名
 - product_name_es: 商品西班牙语名（墨西哥常用表述）
-- category: 品类
+- category: 品类，必须具体到子品类（例如 women's house slippers / slide sandals / low-top sneakers / crossbody bag / 3-pack bra），禁止写「商品」「待确认」「product」这类空词
+- product_structure_en: 英文 40-90 词，只写「看得见的结构事实」，不写推测的功效。鞋类写：鞋面带型/开口/系带方式、鞋底厚度与纹路、材质表面、配色；包类写：包型、开口与拉链/扣件、肩带/提手、内部可见分区、材质纹理；服饰写：版型、领口、肩带、面料表面；瓶罐写：瓶型、泵头/盖、标签区块。此字段用于使用场景图防畸变，必须忠于参考图
+- immutable_part_counts_en: 英文短句，列出「不可增减的部件数量」（如 4 parallel straps / 1 top handle + 1 shoulder strap / 1 pump + 1 cap）。看不清则写 visible parts only — do not invent。非空越好，供穿着/手持图锁定结构
+- material_surface_en: 英文 25-60 词，只写「肉眼可见的真实材质与表面」，禁止猜测看不见的内里。鞋/包必填：如 smooth black patent leather / pebbled brown cowhide / knit mesh upper / suede / canvas / rubber outsole tread / glossy PU / woven raffia 等；写清主材 + 辅材（鞋底/五金/缝线），不要写功效，不要编造参考图没有的材质（参考图是网面就不要写皮革）
+- footwear_structure: 对象，仅鞋类/凉鞋/拖鞋/高跟鞋/运动鞋等填写，非鞋类给 null。字段：
+  - strap_count: 整数，肉眼可见的鞋带/袢带/横带条数（一双鞋上单只的条数；四条带就写 4；一字带写 1；系带款若看不清确切孔数可写 null）
+  - strap_layout_en: 英文短句描述排布（如 four parallel instep straps with small buckles）
+  - buckle_count: 可见搭扣/调节扣数量整数，没有则 0
+  - closure_type_en: 如 buckle straps / slip-on / lace-up / velcro
+  - heel_type_en: 如 stiletto / block / flat
+  - toe_shape_en: 如 open square toe / closed round toe
+  禁止把鞋带条数写错；这是穿着态防畸变的关键字段
 - primary_function: 商品作用/核心功能（中文一句 + 英文一句，用 " | " 连接）
 - key_selling_points: 字符串数组，3-6 条卖点（中英均可）
 - pain_points: 字符串数组，2-5 条目标用户痛点（中英均可）
@@ -236,6 +272,38 @@ def _normalize_model_cast_gender(data: dict) -> None:
         data["model_cast_gender"] = alias[raw]
 
 
+def _vision_analysis_is_weak(data: dict) -> bool:
+    """JSON 解析成功但没有可用商品身份/卖点/包装文字 → 视为识图失败。"""
+    if not isinstance(data, dict):
+        return True
+    if data.get("vision_parse_failed") or data.get("raw_fallback"):
+        return True
+    name = str(data.get("product_name_en") or data.get("product_name_zh") or "").strip().lower()
+    label = str(data.get("label_text_exact") or data.get("package_ocr_text") or "").strip()
+    usps = data.get("key_selling_points") or []
+    has_usps = isinstance(usps, list) and any(str(x).strip() for x in usps)
+    visual = str(data.get("visual_identity") or data.get("identity_lock_en") or "").strip()
+    bad_name = (not name) or name in {
+        "product",
+        "the hero product",
+        "hero product",
+        "unknown",
+        "n/a",
+        "商品",
+        "待确认",
+    }
+    # 文件名当品名也不算成功
+    if name.endswith((".png", ".jpg", ".jpeg", ".webp", ".gif")):
+        bad_name = True
+    if label and len(label) >= 6:
+        return False
+    if has_usps and not bad_name:
+        return False
+    if not bad_name and len(visual) >= 40:
+        return False
+    return True
+
+
 def _parse_product_analysis_json(raw: str, fallback_attachment=None) -> dict:
     import json
 
@@ -247,14 +315,17 @@ def _parse_product_analysis_json(raw: str, fallback_attachment=None) -> dict:
             if isinstance(data, dict):
                 _normalize_model_cast_gender(data)
                 _normalize_product_analysis_fields(data)
-            return data
+                data["raw_analysis"] = (raw or "")[:4000]
+                return data
     except json.JSONDecodeError:
         pass
     name = getattr(fallback_attachment, "original_name", None) or "product"
     return {
-        "visual_identity": raw[:1500],
-        "raw_analysis": raw,
+        "visual_identity": (raw or "")[:1500],
+        "raw_analysis": raw or "",
         "product_name_en": name,
+        "vision_parse_failed": True,
+        "key_selling_points": [],
     }
 
 
@@ -309,6 +380,11 @@ def analyze_products_for_ecommerce(
         raise RuntimeError("识图模型未返回内容")
     raw = (choices[0].message.content or "").strip()
     data = _parse_product_analysis_json(raw, att_list[0])
+    if _vision_analysis_is_weak(data):
+        raise RuntimeError(
+            "识图返回缺少可用商品信息（品名/包装文字/卖点为空或无法解析）。"
+            f" raw_head={(raw or '')[:180]!r}"
+        )
     from generation.services.product_usage_semantics import normalize_product_usage_analysis
 
     data = normalize_product_usage_analysis(data, user_prompt)
@@ -344,6 +420,11 @@ def analyze_product_for_ecommerce(
 
     raw = analyze_image(attachment, text, vision_model=vision_model)
     data = _parse_product_analysis_json(raw, attachment)
+    if _vision_analysis_is_weak(data):
+        raise RuntimeError(
+            "识图返回缺少可用商品信息（品名/包装文字/卖点为空或无法解析）。"
+            f" raw_head={(raw or '')[:180]!r}"
+        )
     if "primary_function" not in data and user_prompt:
         data["primary_function"] = user_prompt[:500]
     data.setdefault("reference_image_count", 1)

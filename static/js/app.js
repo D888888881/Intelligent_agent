@@ -2364,53 +2364,97 @@ function resolveLightboxJobId(ctx) {
   return Number.isFinite(anyGallery) && anyGallery > 0 ? anyGallery : null;
 }
 
+function setLightboxDownloadStatus(text, kind = "") {
+  const el = document.getElementById("lightbox-download-status");
+  if (!el) return;
+  if (!text) {
+    el.classList.add("hidden");
+    el.textContent = "";
+    el.classList.remove("is-error", "is-ok");
+    return;
+  }
+  el.textContent = text;
+  el.classList.toggle("is-error", kind === "error");
+  el.classList.toggle("is-ok", kind === "ok");
+  el.classList.remove("hidden");
+}
+
+function triggerSameOriginFileDownload(url, filename) {
+  // 勿用 fetch+blob：Chrome 对 Content-Disposition: attachment 的大 ZIP
+  // 常报 net::ERR_FAILED 200 (OK)，服务端其实已 200。勿用 iframe（X-Frame-Options: DENY）。
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename || "download.zip";
+  a.rel = "noopener";
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+let lightboxDownloadInFlight = false;
+let lightboxDownloadUnlockTimer = 0;
+
 async function downloadAllLightboxImages() {
   const ctx = state.lightboxRefine;
   const jobId = resolveLightboxJobId(ctx);
   const btn = document.getElementById("lightbox-download-all");
   if (!jobId) {
-    alert("无法识别套图任务，请从本对话的套图画廊打开大图后再下载");
+    setLightboxDownloadStatus("无法识别套图任务，请从本对话画廊打开大图后再下载", "error");
     return;
   }
-  const label = btn?.textContent;
+  if (lightboxDownloadInFlight) {
+    setLightboxDownloadStatus("正在打包下载中，请稍候，无需重复点击…");
+    return;
+  }
+  const label = btn?.dataset?.idleLabel || btn?.textContent || "下载全部图片";
+  if (btn && !btn.dataset.idleLabel) btn.dataset.idleLabel = label;
+  lightboxDownloadInFlight = true;
+  if (lightboxDownloadUnlockTimer) {
+    window.clearTimeout(lightboxDownloadUnlockTimer);
+    lightboxDownloadUnlockTimer = 0;
+  }
   if (btn) {
     btn.disabled = true;
     btn.textContent = "打包下载中…";
   }
+  setLightboxDownloadStatus("正在检查成片并打包 ZIP，请稍候…");
   try {
-    const res = await fetch(`/api/generations/${jobId}/download-all/`, {
-      method: "GET",
-      credentials: "same-origin",
-      headers: {
-        Accept: "application/zip, application/json;q=0.9, */*;q=0.8",
-        "X-CSRFToken": getCookie("csrftoken") || "",
-      },
-    });
-    if (!res.ok) {
-      let detail = "下载失败";
-      try {
-        const data = await res.json();
-        if (data?.detail) detail = data.detail;
-      } catch (_) {
-        /* ignore */
-      }
-      throw new Error(detail);
+    // 先用任务详情确认有成片，避免原生下载只能拿到 JSON 错误页却无提示
+    const job = await api(`/api/generations/${jobId}/`);
+    const ready = (job?.images || []).filter(
+      (img) => img?.status === "succeeded" && img?.url
+    );
+    if (!ready.length) {
+      throw new Error("暂无可下载的成片");
     }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `generation_${jobId}.zip`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    setLightboxDownloadStatus(
+      `正在下载 ${ready.length} 张成片的 ZIP，请查看浏览器下载栏…`
+    );
+    triggerSameOriginFileDownload(
+      `/api/generations/${jobId}/download-all/?ts=${Date.now()}`,
+      `generation_${jobId}.zip`
+    );
+    setLightboxDownloadStatus(
+      `已开始下载（约 ${ready.length} 张）。较大套图打包需几秒到十几秒，请到浏览器下载栏查看，无需重复点击。`,
+      "ok"
+    );
+    // 原生下载无进度回调：短时锁定按钮，避免连点重复打包
+    lightboxDownloadUnlockTimer = window.setTimeout(() => {
+      lightboxDownloadInFlight = false;
+      lightboxDownloadUnlockTimer = 0;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = btn.dataset.idleLabel || "下载全部图片";
+      }
+      setLightboxDownloadStatus("如未看到文件，可再点一次「下载全部图片」。", "ok");
+    }, 8000);
   } catch (err) {
-    alert(err.message || "下载失败");
-  } finally {
+    lightboxDownloadInFlight = false;
+    setLightboxDownloadStatus(err.message || "下载失败", "error");
     if (btn) {
       btn.disabled = false;
-      if (label) btn.textContent = label;
+      btn.textContent = btn.dataset.idleLabel || "下载全部图片";
     }
   }
 }
@@ -3045,6 +3089,12 @@ function applyListingPromptPreset(marketplaceId) {
   renderListingPromptPresets();
   updateSendButton();
   input.focus();
+  // 选中「请填写产品名称」占位，方便用户直接覆盖输入
+  const placeholder = "【请填写产品名称/套装说明】";
+  const phAt = input.value.indexOf(placeholder);
+  if (phAt >= 0 && typeof input.setSelectionRange === "function") {
+    input.setSelectionRange(phAt, phAt + placeholder.length);
+  }
 }
 
 function populateMarketplaceSelect() {
@@ -3293,6 +3343,43 @@ function fillAdminDefaultSelects() {
   }
 }
 
+function fillAdminFidelityForm() {
+  const fid = state.adminModels.payload?.fidelity;
+  if (!fid) return;
+  const set = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.value = String(val);
+  };
+  set("admin-fidelity-enabled", fid.enabled ? "1" : "0");
+  set("admin-fidelity-threshold", fid.threshold);
+  set("admin-fidelity-retries", fid.max_retries);
+  set("admin-fidelity-refs", fid.scene_ref_images);
+  const hint = document.getElementById("admin-fidelity-hint");
+  if (hint) {
+    hint.textContent = fid.enabled
+      ? `当前：已开启 · 分数线 ${fid.threshold} · 最多重试 ${fid.max_retries} 次 · 场景镜附 ${fid.scene_ref_images} 张参考图`
+      : `当前：已关闭（场景镜附 ${fid.scene_ref_images} 张参考图仍生效）`;
+  }
+}
+
+async function saveAdminFidelityConfig() {
+  const num = (id) => Number(document.getElementById(id)?.value);
+  const body = {
+    fidelity: {
+      enabled: document.getElementById("admin-fidelity-enabled")?.value === "1",
+      threshold: num("admin-fidelity-threshold"),
+      max_retries: num("admin-fidelity-retries"),
+      scene_ref_images: num("admin-fidelity-refs"),
+    },
+  };
+  const data = await api("/api/auth/admin/model-config/", {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+  state.adminModels.payload = data;
+  fillAdminFidelityForm();
+}
+
 function renderAdminModelsTable() {
   const tbody = document.getElementById("admin-models-tbody");
   const emptyEl = document.getElementById("admin-models-empty");
@@ -3355,6 +3442,7 @@ async function loadAdminModelConfig() {
   state.adminModels.payload = data;
   syncAdminModelsTabs();
   fillAdminDefaultSelects();
+  fillAdminFidelityForm();
   renderAdminModelsTable();
 }
 
@@ -4168,8 +4256,16 @@ function applyRefineFromText(text) {
   if (tplSel) tplSel.value = "photo_refine";
 }
 
+function stripBackgroundColorPhrases(text) {
+  // 「模仿图二的背景颜色」只借背景色，不是参考图导演模式
+  return String(text || "").replace(
+    /(?:模仿|参考|仿照|仿|按照|按|照着|沿用|同|用|跟|和|像|取)?\s*(?:第\s*)?图\s*[一二三四五六七八九1-9]\s*(?:张图?)?\s*(?:里|中)?\s*(?:的)?\s*(?:背景|底色)\s*(?:的)?\s*(?:颜色|色调|色|配色)?/g,
+    " "
+  );
+}
+
 function wantsReferenceGuidedFromText(text) {
-  const t = String(text || "");
+  const t = stripBackgroundColorPhrases(text);
   return (
     /图\s*[1-4一二三四]\s*是/.test(t) ||
     (/模仿/.test(t) && /(首图|模特|尺码|参考)/.test(t)) ||
@@ -4318,9 +4414,11 @@ async function startGeneration(prompt) {
   state.castSkinPreset = castSkin;
   const backgroundMode =
     document.getElementById("background-mode")?.value || "random";
+  const frame4Mode = document.getElementById("frame4-mode")?.value || "auto";
   try {
     localStorage.setItem("ia_cast_skin_preset", castSkin);
     localStorage.setItem("ia_background_mode", backgroundMode);
+    localStorage.setItem("ia_frame4_mode", frame4Mode);
   } catch (_) {}
 
   syncAspectRatioFromUi();
@@ -4334,6 +4432,8 @@ async function startGeneration(prompt) {
     marketplace_id: document.getElementById("marketplace-id")?.value || state.marketplaceId,
     cast_skin_preset: castSkin,
     background_mode: backgroundMode,
+    frame4_mode: frame4Mode,
+    background_color: (document.getElementById("background-color-input")?.value || "").trim(),
     aspect_ratio: state.aspectRatio || "1:1",
   };
   const attIds = state.attachments.map((a) => a.id);
@@ -4694,6 +4794,17 @@ document.querySelectorAll(".admin-models-tab").forEach((btn) => {
 document.getElementById("admin-models-save-defaults")?.addEventListener("click", () => {
   saveAdminModelDefaults().catch((err) => alert(err.message));
 });
+document.getElementById("background-color-picker")?.addEventListener("input", (e) => {
+  const inp = document.getElementById("background-color-input");
+  if (inp) inp.value = String(e.target.value || "").toUpperCase();
+});
+document.getElementById("background-color-clear")?.addEventListener("click", () => {
+  const inp = document.getElementById("background-color-input");
+  if (inp) inp.value = "";
+});
+document.getElementById("admin-fidelity-save")?.addEventListener("click", () => {
+  saveAdminFidelityConfig().catch((err) => alert(err.message));
+});
 document.getElementById("admin-models-add-form")?.addEventListener("submit", (e) => {
   e.preventDefault();
   addAdminModel().catch((err) => alert(err.message));
@@ -4954,7 +5065,9 @@ document.getElementById("lightbox-refine-submit")?.addEventListener("click", () 
   submitLightboxRefine().catch((e) => setLightboxRefineStatus(e.message, true));
 });
 document.getElementById("lightbox-download-all")?.addEventListener("click", () => {
-  downloadAllLightboxImages().catch((e) => alert(e.message || "下载失败"));
+  downloadAllLightboxImages().catch((e) => {
+    setLightboxDownloadStatus(e.message || "下载失败", "error");
+  });
 });
 document.getElementById("lightbox-apply")?.addEventListener("click", () => {
   applyLightboxRefine().catch(alert);
@@ -5065,6 +5178,11 @@ document.querySelector(".gen-cancel-btn")?.addEventListener("click", (e) => {
     if (savedBg && ["random", "solid_virtual", "real_environment"].includes(savedBg)) {
       const bgSel = document.getElementById("background-mode");
       if (bgSel) bgSel.value = savedBg;
+    }
+    const savedF4 = localStorage.getItem("ia_frame4_mode");
+    if (savedF4 && ["auto", "before_after", "value_demo"].includes(savedF4)) {
+      const f4Sel = document.getElementById("frame4-mode");
+      if (f4Sel) f4Sel.value = savedF4;
     }
   } catch (_) {}
   updateModelUI();

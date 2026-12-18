@@ -8,6 +8,13 @@ from generation.services.grsai import GrsaiError, attachment_to_image_payload, g
 from generation.services.model_strategy import reference_prefix_for_model
 
 
+def _compile_image_prompt(prompt: str, *, max_chars: int) -> str:
+    from generation.services.prompt_compiler import compile_prompt_for_api
+
+    compiled, _ = compile_prompt_for_api(prompt or "", max_chars=max_chars)
+    return compiled
+
+
 def generate_image_file(
     prompt: str,
     index: int,
@@ -94,7 +101,7 @@ def _generate_openai_legacy(prompt: str) -> bytes | None:
         if settings.OPENAI_IMAGE_MODEL.startswith("dall-e"):
             resp = client.images.generate(
                 model=settings.OPENAI_IMAGE_MODEL,
-                prompt=prompt[:4000],
+                prompt=_compile_image_prompt(prompt, max_chars=4000),
                 size="1024x1024",
                 n=1,
             )

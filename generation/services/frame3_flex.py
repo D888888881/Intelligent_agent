@@ -97,11 +97,29 @@ def _last_frame3_variant_id(job, product_analysis: dict | None) -> str | None:
     return None
 
 
+def _active_frame3_variants(plan: dict) -> list[dict]:
+    from generation.services.fashion_accessories import (
+        MATERIAL_COMPOSITION_VARIANT_FRAME3,
+        listing_has_material_story,
+    )
+    from generation.services.ingredient_frame_policy import listing_has_ingredient_story
+
+    if listing_has_ingredient_story(plan):
+        return list(FRAME_3_VARIANTS)
+    if listing_has_material_story(plan):
+        return [
+            FRAME_3_VARIANTS[0],
+            FRAME_3_VARIANTS[1],
+            dict(MATERIAL_COMPOSITION_VARIANT_FRAME3),
+        ]
+    return list(FRAME_3_VARIANTS[:2])
+
+
 def resolve_frame3_variant_index(plan: dict, *, job=None) -> int:
     """
-    图 3 两版式轮换：
-    - 第 1 套默认「卖点·解决问题」(index 0)
-    - 同 SKU 连续生图时与上一套成功任务 **强制交替**（避免批次号卡住时永远卡在特写）
+    图 3 版式轮换：
+    - 默认「卖点·解决问题」↔「产品细节特写」
+    - 美妆有成分故事 / 鞋包有材质故事时加入第三版式并轮换
   """
     analysis = plan.get("product_analysis") or {}
     batch = int(plan.get("visual_batch_index") or 0)
@@ -114,13 +132,12 @@ def resolve_frame3_variant_index(plan: dict, *, job=None) -> int:
         except Exception:
             pass
 
-    from generation.services.ingredient_frame_policy import listing_has_ingredient_story
-
-    variant_count = len(FRAME_3_VARIANTS) if listing_has_ingredient_story(plan) else 2
+    variants = _active_frame3_variants(plan)
+    variant_count = len(variants)
+    order = tuple(v["id"] for v in variants)
 
     last_vid = _last_frame3_variant_id(job, analysis) if job else None
     if variant_count >= 3:
-        order = ("benefit_solve_visual", "product_detail_macro", "ingredient_composition")
         if last_vid in order:
             return (order.index(last_vid) + 1) % variant_count
         return batch % variant_count
@@ -235,8 +252,10 @@ def apply_frame3_flex_variant(
     if not shot3 or (shot3.get("role") or "") != "pain_empathy":
         return plan
 
+    variants = _active_frame3_variants(plan)
     vi = resolve_frame3_variant_index(plan, job=job)
-    variant = FRAME_3_VARIANTS[vi]
+    vi = vi % max(1, len(variants))
+    variant = variants[vi]
     vid = variant["id"]
     if job:
         plan["frame3_rotation_reason"] = (
@@ -291,6 +310,12 @@ def apply_frame3_flex_variant(
         shot3["ingredient_composition_only"] = True
         shot3["visual_subject"] = "ingredient"
         shot3["creative_visual_task_zh"] = "成分主体：原料/质地占满画面，禁止出瓶"
+    elif vid == "material_composition":
+        from generation.services.fashion_accessories import apply_material_composition_shot_flags
+
+        apply_material_composition_shot_flags(shot3, plan)
+        shot3["frame3_content_lock"] = shot3.get("material_subject_lock_en") or ""
+        shot3["primary_action_id"] = "G04"
     else:
         ctx = _build_detail_context(analysis, plan)
         shot3["frame3_content_lock"] = ctx
@@ -324,6 +349,8 @@ def apply_frame3_flex_variant(
             if vid == "benefit_solve_visual"
             else "核心成分是什么、是否天然可信？"
             if vid == "ingredient_composition"
+            else "面料/皮料/车线经得起细看吗？"
+            if vid == "material_composition"
             else "材质、做工、细节经得起细看吗？"
         )
         shot3["consumer_question"] = q
@@ -342,6 +369,10 @@ def apply_frame3_flex_variant(
         shot3["negative_extra"] = (
             f"{shot3.get('negative_extra') or ''}, product bottle, packaging, SKU packshot"
         ).strip(", ")
+    elif vid == "material_composition":
+        shot3["diversity_lock"] = (
+            f"Frame 3 '{vid}' — full-bleed material/structure; NO full shoe/bag; unique vs packshots."
+        )
     else:
         shot3["diversity_lock"] = (
             f"Frame 3 '{vid}' — craft/detail macro; unique vs frames 2,4,6."
@@ -357,6 +388,7 @@ def apply_frame3_flex_variant(
         "benefit_solve_visual": "benefit-solve contrast",
         "product_detail_macro": "product detail macro",
         "ingredient_composition": "full-frame ingredients only (no SKU)",
+        "material_composition": "full-frame material/structure only (no full SKU)",
     }
     plan["frame3_flex_summary_en"] = (
         f"Frame {m_idx} uses '{vid}' ({variant['label_zh']}) this batch — {summaries.get(vid, vid)}."

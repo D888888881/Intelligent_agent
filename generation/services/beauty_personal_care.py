@@ -28,9 +28,18 @@ def text_matches_beauty_personal_care(text: str) -> bool:
 def plan_uses_beauty_action_pool(plan: dict) -> bool:
     """是否走美妆/个护动作库（含 L2 category、创意引擎、L3.5）。"""
     cs = plan.get("category_strategy") or {}
-    if (cs.get("category_bucket") or "").strip() == "beauty_skincare":
-        return True
+    bucket = (cs.get("category_bucket") or "").strip()
+    if bucket in ("tools", "small_appliance", "fashion_accessories"):
+        return False
     analysis = plan.get("product_analysis") or {}
+    zone = str(analysis.get("application_zone") or "").strip().lower()
+    if zone in ("body_care_device", "handheld_tool", "device", "tool"):
+        return False
+    route = str(analysis.get("product_category_route") or "").strip().lower()
+    if route in ("tools", "small_appliance"):
+        return False
+    if bucket == "beauty_skincare":
+        return True
     blob = " ".join(
         [
             str(analysis.get("category") or ""),
@@ -39,6 +48,9 @@ def plan_uses_beauty_action_pool(plan: dict) -> bool:
             str(plan.get("user_prompt") or ""),
         ]
     )
+    # 按摩器/筋膜枪等器械文案里的「护理」不得误判美妆
+    if re.search(r"筋膜|按摩器|按摩枪|fascia|massager|massage\s*gun|双环", blob, re.I):
+        return False
     return text_matches_beauty_personal_care(blob)
 
 

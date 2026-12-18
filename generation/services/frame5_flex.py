@@ -96,14 +96,29 @@ VARIANT_BY_ID = {v["id"]: v for v in FRAME_5_VARIANTS}
 
 
 def _active_frame5_variants(plan: dict) -> list[dict]:
+    from generation.services.fashion_accessories import (
+        MATERIAL_COMPOSITION_VARIANT_FRAME5,
+        listing_has_material_story,
+    )
     from generation.services.ingredient_frame_policy import listing_has_ingredient_story
 
     if listing_has_ingredient_story(plan):
-        return FRAME_5_VARIANTS
+        return list(FRAME_5_VARIANTS)
+    if listing_has_material_story(plan):
+        # 鞋包：材质整图优先，并去掉更易「整只产品重复」的套装/核心功能
+        base = [
+            v
+            for v in FRAME_5_VARIANTS
+            if v["id"]
+            not in ("ingredient_composition", "kit_contents", "core_functions")
+        ]
+        return [MATERIAL_COMPOSITION_VARIANT_FRAME5] + base
     return [v for v in FRAME_5_VARIANTS if v["id"] != "ingredient_composition"]
 
 
 def resolve_frame5_variant_index(plan: dict, *, job=None) -> int:
+    from generation.services.fashion_accessories import listing_has_material_story
+
     batch = int(plan.get("visual_batch_index") or 0)
     if job:
         try:
@@ -113,7 +128,11 @@ def resolve_frame5_variant_index(plan: dict, *, job=None) -> int:
         except Exception:
             pass
     variants = _active_frame5_variants(plan)
-    return (batch + 2) % max(1, len(variants))
+    n = max(1, len(variants))
+    # 鞋包池首位是材质整图：首套直接出材质，降低「九张全是整品」概率
+    if listing_has_material_story(plan):
+        return batch % n
+    return (batch + 2) % n
 
 
 def _text_list(val) -> list[str]:
@@ -155,6 +174,10 @@ def _build_variant_context(variant_id: str, analysis: dict, usp_fallback: str) -
         from generation.services.visual_impact_direction import build_ingredient_contract
 
         return build_ingredient_contract({"product_analysis": analysis})["lock_en"]
+    if variant_id == "material_composition":
+        from generation.services.fashion_accessories import build_material_composition_lock_en
+
+        return build_material_composition_lock_en({"product_analysis": analysis})
     return ""
 
 
@@ -216,6 +239,11 @@ def apply_frame5_flex_variant(plan: dict, *, job=None) -> dict:
         shot5["story_beat_lock"] = (
             "INGREDIENT BEAT — Ingredients/textures only; designed still-life; no SKU unit."
         )
+    elif vid == "material_composition":
+        from generation.services.fashion_accessories import apply_material_composition_shot_flags
+
+        apply_material_composition_shot_flags(shot5, plan)
+        shot5["primary_action_id"] = "G04"
 
     if vid != "category_compare":
         pe = shot5.get("prompt_en") or ""
@@ -243,6 +271,7 @@ def apply_frame5_flex_variant(plan: dict, *, job=None) -> dict:
         "usage_steps": ("使用步骤", "怎么用、几步搞定？"),
         "core_functions": ("核心功能", "最核心的功能是什么？"),
         "ingredient_composition": ("核心成分", "成分是否天然、整图展示成分细节？"),
+        "material_composition": ("材质结构", "面料/皮料/车线/五金经得起细看吗？"),
     }
     pillar, question = pillar_map.get(vid, ("图5职能", ""))
     shot5.setdefault("marketing_pillar", pillar)
@@ -257,7 +286,8 @@ def apply_frame5_flex_variant(plan: dict, *, job=None) -> dict:
 
     plan["frame5_flex_summary_en"] = (
         f"Listing frame 5 uses variant '{vid}' ({variant['label_zh']}) for this batch; "
-        "other batches may rotate to category compare, specs, kit, steps, or core functions."
+        "other batches may rotate across the active frame-5 pool "
+        "(fashion: material/structure first; beauty may use ingredients)."
     )
     plan["shots"] = shots
     return plan

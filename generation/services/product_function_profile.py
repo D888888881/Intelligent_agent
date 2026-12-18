@@ -255,7 +255,15 @@ _META = {
     "home_clean": ("家居", "清洁", "家居清洁产品", "清洁目标表面", "作用于洁具或地面", "瓶装", "包装、清洁表面、前后效果"),
     "wearable": ("服饰", "穿戴", "穿戴商品", "穿戴后改变造型", "戴在身上", "织物", "平铺、穿上、搭配"),
     "handheld_tool": ("工具", "手持工具", "手持工具", "在工件上完成操作", "手持工具接触工件", "手持工具", "机身、接触工件、使用过程、完成后的工件"),
-    "generic": ("商品", "待确认", "上传的商品", "完成包装或外形所对应的用途", "按看得见的结构使用", "以实拍为准", "完整外观、看得见的细节"),
+    "generic": (
+        "商品",
+        "通用商品",
+        "uploaded product",
+        "serve the product's visible purpose",
+        "use according to visible structure",
+        "match the real photo",
+        "full appearance and visible details",
+    ),
 }
 _ZONE_QUESTION = {
     "body_bath": "身体清洁",
@@ -887,10 +895,29 @@ def stamp_function_profile(analysis: dict | None, user_prompt: str = "") -> dict
             for item in _listed(raw)
             if not claim_conflicts_zone(str(item), zone_for_filter)
         ]
-    analysis["key_selling_points"] = [
-        *profile.get("user_claims", []),
-        *profile.get("inferred_selling_points", []),
+    # 保留识图卖点，再补推断；禁止只用类目默认三句覆盖导致多套图文案雷同
+    vision_usps = [
+        str(x).strip()
+        for x in _listed(src.get("key_selling_points", analysis.get("key_selling_points")))
+        if str(x).strip() and not claim_conflicts_zone(str(x), zone_for_filter)
     ]
+    merged: list[str] = []
+    for item in [
+        *profile.get("user_claims", []),
+        *vision_usps,
+        *profile.get("inferred_selling_points", []),
+    ]:
+        text = str(item or "").strip()
+        if text and text not in merged:
+            merged.append(text)
+    analysis["key_selling_points"] = merged[:8]
+    # 识图西语标题优先，避免整套落到同一组类目套话
+    vision_es = _listed(src.get("spanish_headlines", analysis.get("spanish_headlines")))
+    vision_es = [x for x in vision_es if str(x).strip() and not claim_conflicts_zone(str(x), zone_for_filter)]
+    if vision_es:
+        analysis["spanish_headlines"] = vision_es[:8]
+    elif profile.get("on_image_claims_es") and not analysis.get("spanish_headlines"):
+        analysis["spanish_headlines"] = list(profile.get("on_image_claims_es") or [])[:8]
     return analysis
 
 

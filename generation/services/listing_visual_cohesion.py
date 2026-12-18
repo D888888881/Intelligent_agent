@@ -144,8 +144,7 @@ def build_listing_design_system(plan: dict) -> str:
         "Use this type on every text frame of THIS set only. "
         f"TITLE TREATMENT «{treat}» — REQUIRED: {treat_line} "
         "Every text frame in THIS set uses this treatment. "
-        "Do not replace it with a thin underline, and do not replace it with a color block, "
-        "unless this treatment itself asks for that. "
+        "Do not swap to a different treatment from another set. "
         "COLOR: only the set theme, split into a deep tone and a light tint. "
         "Keep the letters readable. "
         "No third hue, no rainbow, no default black caption bar, no random script or comic font. "
@@ -279,7 +278,13 @@ def apply_listing_visual_cohesion(plan: dict) -> dict:
     user = (plan.get("user_prompt") or plan.get("subject_lock") or "")[:800]
     theme_color = _text_list(analysis.get("primary_colors"))
     theme = theme_color[0] if theme_color else "the packaging dominant color"
-    override = _category_palette_override(analysis, user)
+    # 用户指定背景色：主题色直接换成该颜色，品类/产品主色不再抢背景
+    from generation.services.background_color import describe_background, get_background_directive
+
+    user_bg = get_background_directive(plan)
+    if user_bg:
+        theme = f"{describe_background(user_bg)} backdrop"
+    override = None if user_bg else _category_palette_override(analysis, user)
     if override and "This set is gray" not in _forbidden_drift(theme):
         plan["listing_color_mood_en"] = override
         dims = dict(plan.get("creative_dimension_matrix") or {})
@@ -296,6 +301,22 @@ def apply_listing_visual_cohesion(plan: dict) -> dict:
     temp = _infer_temperature_label(analysis, concept_palette)
     unified = _build_unified_palette(plan)
 
+    if user_bg:
+        unified = (
+            f"USER BACKDROP COLOUR {describe_background(user_bg)} on every frame except the white catalog; "
+            f"{unified}"
+        )
+        # 创意引擎的调色板/色彩系统同步改成用户色，避免它再强调“米白/鼠尾草绿”等
+        dims = dict(plan.get("creative_dimension_matrix") or {})
+        dims["color_palette"] = f"{describe_background(user_bg)} backdrop"[:120]
+        plan["creative_dimension_matrix"] = dims
+        plan["listing_color_mood_en"] = f"{describe_background(user_bg)} backdrop campaign"
+        if plan.get("creative_color_system_lock_en"):
+            from generation.services.creative_engine.cohesion import build_color_system_lock_en
+
+            plan["creative_color_system_lock_en"] = build_color_system_lock_en(
+                palette=dims["color_palette"], color_mood=plan["listing_color_mood_en"]
+            )
     plan["listing_unified_palette_en"] = unified
     plan["listing_theme_color_en"] = theme
     plan["listing_color_temperature_lock_en"] = (
@@ -310,11 +331,15 @@ def apply_listing_visual_cohesion(plan: dict) -> dict:
     if mode not in ("random", "solid_virtual", "real_environment"):
         mode = "random"
     plan["background_mode"] = mode
+    sv_theme = theme
     if mode == "solid_virtual":
+        from generation.services.background_mode_enforce import resolve_solid_virtual_theme
+
+        sv_theme = resolve_solid_virtual_theme(plan) or theme
         plan["listing_background_variety_policy_en"] = (
             f"BACKGROUND POLICY — Except index 2 (pure #FFFFFF catalog), EVERY frame is a virtual studio "
-            f"solid or very soft gradient in the SAME theme color ({theme}). "
-            "No rooms, furniture, windows, tiles, streets, or outdoor locations. "
+            f"solid or very soft gradient in the SAME colour ({sv_theme}). "
+            "No rooms, furniture, windows, tiles, streets, or outdoor locations — even if no UI colour swatch. "
             "Hue, saturation, and color grade stay identical across the set."
         )
     elif mode == "real_environment":
@@ -350,9 +375,9 @@ def apply_listing_visual_cohesion(plan: dict) -> dict:
         bg = BACKGROUND_STRATEGY_BY_INDEX.get(idx)
         if mode == "solid_virtual" and idx != 2:
             bg = (
-                f"BACKGROUND — Virtual studio only. Seamless solid or very soft gradient in {theme}. "
+                f"BACKGROUND — Virtual studio only. Seamless solid or very soft gradient in {sv_theme}. "
                 "No real room, furniture, window, tile, street, or outdoor. "
-                "Same hue on every non-white frame in this set."
+                "Same hue on every non-white frame in this set. Color field ≥70% of the background."
             )
         elif mode == "real_environment" and idx != 2:
             bg = (
@@ -373,11 +398,17 @@ def apply_listing_visual_cohesion(plan: dict) -> dict:
             )
             continue
         if bg and idx != 2:
-            bg = (
-                f"{bg} DESIGNED SURFACE — refined campaign background in {theme}: "
-                "layered planes, a quiet material recolored into the theme, soft geometric shadow. "
-                "Not a blank wall and not a flat empty fill."
-            )
+            if mode == "solid_virtual":
+                bg = (
+                    f"{bg} DESIGNED SURFACE — only soft geometric shadow and layered color planes "
+                    f"in {sv_theme}; still a virtual studio, never a real room."
+                )
+            else:
+                bg = (
+                    f"{bg} DESIGNED SURFACE — refined campaign background in {theme}: "
+                    "layered planes, a quiet material recolored into the theme, soft geometric shadow. "
+                    "Not a blank wall and not a flat empty fill."
+                )
         if bg:
             shot["listing_background_strategy_en"] = bg
         shot["listing_palette_lock_en"] = (

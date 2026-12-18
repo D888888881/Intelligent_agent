@@ -368,12 +368,14 @@ def frame4_caption_lock_en(plan: dict | None, headline: str = "") -> str:
     )
     if hl:
         return (
-            f"FRAME 4 TEXT — REQUIRED: render EXACTLY this short benefit headline in {lang} only: «{hl}». "
-            f"Optional one supporting line in {lang} about the same benefit. "
-            f"Place as a quiet campaign caption outside the comparison halves.{forbid_other} {stage}"
+            f"FRAME 4 TEXT — REQUIRED: render EXACTLY this benefit headline in {lang} only: «{hl}». "
+            f"REQUIRED: also render the planned supporting sentence and proof chips in {lang} "
+            f"(from subhead_es / icon_bullets_es) — not headline alone. "
+            f"Place all typography OUTSIDE the LEFT/RIGHT comparison halves as a campaign caption block."
+            f"{forbid_other} {stage}"
         )
     return (
-        f"FRAME 4 TEXT — REQUIRED: one short benefit headline in {lang} ONLY "
+        f"FRAME 4 TEXT — REQUIRED: one benefit headline PLUS a supporting sentence in {lang} ONLY "
         f"(read packaging / product benefit; write shopper words in {lang}). "
         f"Do not leave the caption in English unless {lang} is English.{forbid_other} {stage}"
     )
@@ -556,10 +558,86 @@ def portuguese_intro(claim: str, index: int = 0) -> str:
     return _INTRO_PT[index % len(_INTRO_PT)].format(c=c)[:120]
 
 
-def localize_on_image_line(text: str, plan: dict | None) -> str:
-    """巴西站把西语卖点改写成巴西葡萄牙语。墨西哥站保持原文。"""
+# AI 叠加营销文：英文化案 → 西语（包装原印刷除外，由 prompt 侧说明）
+_EN_MARKETING_TO_ES: tuple[tuple[str, str], ...] = (
+    (r"\bnet\s*content\b", "Contenido neto"),
+    (r"\bbefore\s*/\s*after\b", "Antes y después"),
+    (r"\bbefore\s*&\s*after\b", "Antes y después"),
+    (r"\bbefore\s+and\s+after\b", "Antes y después"),
+    (r"\bfresh\s*&\s*clean\s*feel\b", "Sensación fresca y limpia"),
+    (r"\bfresh\s+and\s+clean\b", "Fresco y limpio"),
+    (r"\bwhat\s+it\s+promises,?\s*you\s+can\s+see\b", "El beneficio se nota"),
+    (r"\bkey\s+benefit\s+at\s+a\s+glance\b", "Beneficio clave de un vistazo"),
+    (r"\bpack\s*size\b", "Tamaño del envase"),
+    (r"\bhow\s+to\s+use\b", "Cómo usarlo"),
+    (r"\bingredients?\b", "Ingredientes"),
+)
+
+
+def scrub_english_marketing_line(text: str, plan: dict | None = None) -> str:
+    """去掉 AI 营销英文化案；巴西站再走葡语本地化。"""
     raw = (text or "").strip()
-    if not raw or not is_portuguese_listing(plan):
+    if not raw:
+        return raw
+    out = raw
+    for pattern, repl in _EN_MARKETING_TO_ES:
+        out = re.sub(pattern, repl, out, flags=re.I)
+    if is_portuguese_listing(plan):
+        return localize_on_image_line(out, plan)
+    return out
+
+
+def apply_listing_es_copy_sweep(plan: dict) -> dict:
+    """套图开跑前：扫 headline/subhead/key_message/bullets 的英文化案。"""
+    if not isinstance(plan, dict):
+        return plan
+    fields = ("headline_es", "subhead_es", "key_message_es", "prompt_es")
+    for shot in plan.get("shots") or []:
+        if not isinstance(shot, dict):
+            continue
+        try:
+            idx = int(shot.get("index") or 0)
+        except (TypeError, ValueError):
+            idx = 0
+        if idx == 2:
+            continue
+        for f in fields:
+            val = shot.get(f)
+            if isinstance(val, str) and val.strip():
+                shot[f] = scrub_english_marketing_line(val, plan)
+        bullets = shot.get("icon_bullets_es")
+        if isinstance(bullets, list):
+            shot["icon_bullets_es"] = [
+                scrub_english_marketing_line(str(b), plan) for b in bullets if str(b).strip()
+            ]
+        task = shot.get("marketing_task")
+        if isinstance(task, dict):
+            for f in ("headline_es", "headline_en", "subhead_es"):
+                if isinstance(task.get(f), str) and task.get(f).strip():
+                    # headline_en 也清洗，避免锁进 VERIFIED HERO
+                    cleaned = scrub_english_marketing_line(task[f], plan)
+                    task[f] = cleaned
+            shot["marketing_task"] = task
+        # 规格镜强制西语提示
+        if idx == 8 or (shot.get("info_theme_id") or "") == "spec_decision":
+            shot["spec_language_lock_en"] = (
+                "SPEC COPY LANGUAGE — Use Spanish México for AI overlays: "
+                "«Contenido neto», never English «NET CONTENT». Packaging print may stay as photographed."
+            )
+        shot["no_english_marketing_lock_en"] = (
+            "NO ENGLISH MARKETING OVERLAY — AI-added headlines/callouts must be Spanish (México) "
+            "(or Portuguese for Brasil listings). Keep factory packaging text as-is. "
+            "FORBIDDEN overlays: Before/After, Fresh & Clean Feel, NET CONTENT, How to use (English)."
+        )
+    return plan
+
+
+def localize_on_image_line(text: str, plan: dict | None) -> str:
+    """巴西站把西语卖点改写成巴西葡萄牙语。墨西哥站先洗英文化案。"""
+    raw = scrub_english_marketing_line((text or "").strip(), None)
+    if not raw:
+        return raw
+    if not is_portuguese_listing(plan):
         return raw
     folded = _fold(raw)
     for src, dst in _ES_PHRASES:

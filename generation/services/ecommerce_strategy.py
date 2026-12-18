@@ -10,17 +10,17 @@ TK_MX_NINE_FRAME_MATRIX = [
         "index": 1,
         "role": "hero_hook",
         "frame_contract": "fixed",
-        "marketing_pillar": "购买动机",
-        "consumer_question": "3 秒内抓住注意力：这对我有什么用？",
-        "visual_archetype": "scroll_stopper_hero",
-        "scene_family": "studio_hero",
+        "marketing_pillar": "高点击引流",
+        "consumer_question": "一眼知道卖什么、有何优势、为何点击？（五路主图路由，可白底营销但≠图2）",
+        "visual_archetype": "hero_route_aware",
+        "scene_family": "hero_route",
     },
     {
         "index": 2,
         "role": "white_bg_catalog",
         "frame_contract": "fixed",
-        "marketing_pillar": "平台合规",
-        "consumer_question": "看清商品本体、规格与包装",
+        "marketing_pillar": "真实商品识别",
+        "consumer_question": "实际销售商品的外形、颜色、包装与数量是什么？",
         "visual_archetype": "catalog_white_seamless",
         "scene_family": "pure_white",
     },
@@ -28,63 +28,66 @@ TK_MX_NINE_FRAME_MATRIX = [
         "index": 3,
         "role": "pain_empathy",
         "frame_contract": "creative_detail",
-        "marketing_pillar": "卖点呈现",
-        "consumer_question": "解决了什么痛点？细节是否靠谱？（批次轮换两种画面）",
-        "visual_archetype": "frame3_flex_rotation",
-        "scene_family": "benefit_or_detail_macro",
+        "marketing_pillar": "第一核心卖点",
+        "consumer_question": "最能促成购买的那一个理由是什么？（单利益，类目条件路由）",
+        "visual_archetype": "core_purchase_reason",
+        "scene_family": "single_core_benefit",
     },
     {
         "index": 4,
         "role": "usp_primary",
         "frame_contract": "flex_variant",
-        "marketing_pillar": "痛点对比",
-        "consumer_question": "用了以后改善有多明显？（纯视觉，无对比文字）",
-        "visual_archetype": "pain_before_after_single_photo",
-        "scene_family": "transformation_visual_only",
+        "marketing_pillar": "价值证明",
+        "consumer_question": (
+            "真实使用/穿戴/容量/安装能否证明价值？"
+            "（默认价值证明；仅可信转化区才前后对比，禁对比文字）"
+        ),
+        "visual_archetype": "value_demo_or_before_after",
+        "scene_family": "usage_or_transformation",
     },
     {
         "index": 5,
         "role": "usp_secondary",
         "frame_contract": "flex_variant",
-        "marketing_pillar": "对比/规格/功能",
-        "consumer_question": "对比、规格、步骤或核心功能中，本帧展示哪一类信息？",
-        "visual_archetype": "frame5_flex_rotation",
-        "scene_family": "specs_compare_or_steps",
+        "marketing_pillar": "产品可信度",
+        "consumer_question": "结构/材质/工艺/成分/细节为何值得信赖？（≠图8购买规格）",
+        "visual_archetype": "credibility_quality",
+        "scene_family": "quality_craft_detail",
     },
     {
         "index": 6,
         "role": "trust_quality",
         "frame_contract": "creative_detail",
-        "marketing_pillar": "使用功效",
-        "consumer_question": "用了之后带来哪些具体好处、生活改善？",
-        "visual_archetype": "usage_benefit_payoff",
+        "marketing_pillar": "使用利益体验",
+        "consumer_question": "用后获得什么可感知体验？（≠图4怎么用）",
+        "visual_archetype": "felt_benefit_payoff",
         "scene_family": "benefit_in_daily_use",
     },
     {
         "index": 7,
         "role": "ease_objection",
         "frame_contract": "creative_detail",
-        "marketing_pillar": "人群种草",
-        "consumer_question": "和我类似的人也在用吗？画面真实、适合我吗？",
-        "visual_archetype": "tiktok_social_proof_in_use",
+        "marketing_pillar": "目标人群代入",
+        "consumer_question": "和我类似的人在真实生活里怎么用？能否想象拥有它？",
+        "visual_archetype": "audience_immersion_ugc",
         "scene_family": "target_audience_lifestyle",
     },
     {
         "index": 8,
         "role": "value_stack",
         "frame_contract": "creative_detail",
-        "marketing_pillar": "性价比/套装",
-        "consumer_question": "买到什么、是否划算？",
-        "visual_archetype": "bundle_flatlay_value",
-        "scene_family": "topdown_kit",
+        "marketing_pillar": "消除购买顾虑",
+        "consumer_question": "尺寸/净含量/数量/适配/套装是否清楚？（按顾虑路由，有依据才写）",
+        "visual_archetype": "objection_clearance",
+        "scene_family": "decision_support_specs",
     },
     {
         "index": 9,
         "role": "lifestyle_payoff",
         "frame_contract": "creative_detail",
-        "marketing_pillar": "强转化收尾",
-        "consumer_question": "值得买吗？适合日常/送礼/家人吗？（购买氛围而非再一次纯产品特写）",
-        "visual_archetype": "frame9_conversion_rotation",
+        "marketing_pillar": "最终转化收尾",
+        "consumer_question": "为何现在下单？（送礼/日常/套装价值/多场景，禁止复读图3卖点）",
+        "visual_archetype": "conversion_close",
         "scene_family": "purchase_atmosphere_close",
     },
 ]
@@ -183,17 +186,19 @@ def build_marketing_strategy(product_analysis: dict, user_prompt: str) -> dict:
         "key_message_es（西语 3-8 词）, creative_direction_en（80+ 词，独特画面）, diversity_lock, "
         "layout_subtype（index 5 可选 category_compare|specs_features|kit_contents|usage_steps|core_functions；"
         "index 8 用 specs_features 或 value_bundle；index 9 用 benefit_summary 或 conversion_close）。"
-        "index 1 hero_hook：强视觉冲击 scroll-stopper（高对比/景深/光束/色块场景），产品约40-52%，西语标题+icon 辅佐画面；非白底、非平淡 packshot。"
+        "index 1 hero_hook：按 hero_image_route 五路（强视觉/白底营销/沉浸场景/功能展示/数量价值）；"
+        "白底营销允许近白舞台但必须≠index2 纯白零文案合规图；产品约55-70%，西语短标题可辅佐。"
         "index 2 white_bg_catalog：纯白合规 catalog，禁止任何营销文案/贴纸/icon，仅产品+包装原有印刷。"
         "creative_direction_en 必须包含明确的 product facing / camera angle（互不相同）；"
-        "每张图只完成该 index 职能的一个视觉焦点，禁止把多张图的卖点/步骤/场景塞进一张（特写就只做局部特写，不要又要标题又要场景又要对比）。"
-        "必须消费 product_analysis 的 before/after、same_category_comparison、key_selling_points、visual_identity。"
-        "放大卖点：creative_direction_en 要用画面（对比、状态、道具、肤质/笑容/整洁度）直观强化 USP，解决 pain_points，不要空话。"
-        "index 3 批次轮换：卖点解决对比（舒适/收纳/省空间/顺滑/耐用/显瘦/方便等，纯视觉）或产品细节特写（材质/纹理/做工/接口/标签/包装局部）；"
-        "4 痛点对比（批次轮换：单图使用前/使用后 或 普通品/本品，纯视觉禁 antes/después/使用前/使用后 等字）；"
-        "5 由系统按批次轮换：品类对比 / 规格属性 / 套装清单 / 使用步骤 / 核心功能（layout_subtype 五选一作参考，实际以批次为准）；"
-        "6 真实生活场景信任图（墨西哥家庭/浴室/卧室/厨房/街拍/办公室等，产品自然置景或轻度使用态，真实光线，非临床白底微距）；"
-        "7 目标人群场景种草（真人正在使用、自然真实、TikTok UGC 感，半身或 3/4，非纯手部步骤）；8 规格或套装；9 卖点总结或强转化收尾。"
+        "每张图只完成该 index 唯一 marketing_job，禁止卖点/场景/规格跨镜复读。"
+        "必须消费 product_analysis 的 key_selling_points、purchase_objections、visual_identity、类目路由。"
+        "放大卖点：creative_direction_en 要用画面直观强化 USP，解决 pain_points / purchase_objections，不要空话。"
+        "index 3 第一核心卖点（单利益，类目条件路由，非随机细节）；"
+        "4 默认价值证明（真实使用/穿着/容量/安装）；仅可信转化区才走使用前→使用后（纯视觉禁对比字）；"
+        "5 产品可信度（结构/材质/工艺/成分），≠图8购买规格；"
+        "6 使用利益体验（用后感受），≠图4怎么用；"
+        "7 目标人群代入（墨西哥本地、UGC）；8 按购买顾虑消除疑虑（尺寸/净含量/适配等，有依据才写）；"
+        "9 转化收尾（送礼/日常/套装价值），禁止只复读图3。"
         "人物：全组最多 2–3 帧出现人（含手）；index 2/5 无人；index 6 优先环境+产品，可无脸或仅手/背影；"
         "index 1 默认产品为主少露脸；index 7 为核心人群镜，优先露目标消费者。"
         "合规：禁止医疗夸大、绝对化承诺；西语墨西哥本地化短句；成图禁止中文（勿在 headline_es/icon 写中文，包装标签除外）。"

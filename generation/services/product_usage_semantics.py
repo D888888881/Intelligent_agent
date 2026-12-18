@@ -319,8 +319,9 @@ ZONE_PROFILES: dict[str, dict] = {
         "before": "yellowed teeth, dull smile, bad breath worry",
         "after": "brighter smile, fresher breath confidence",
         "before_after_visual_en": (
-            "Smile/teeth or mouth freshness transformation with SAME toothpaste tube visible; "
-            "split lighting dull vs bright — NOT kitchen gadgets."
+            "Clear 50/50 LEFT|RIGHT smile/teeth close-up: duller everyday vs brighter aspirational look; "
+            "SAME toothpaste tube as a small prop; split must dominate ≥70% of frame — "
+            "NOT bathroom brushing lifestyle, NOT a tiny inset compare, NOT kitchen gadgets."
         ),
         "usage_steps_en": [
             "squeeze pea-size on brush",
@@ -1363,6 +1364,20 @@ def apply_product_usage_locks(plan: dict) -> dict:
             shot["product_usage_frame_lock_en"] = f"{target} {prior_usage}".strip()
 
         if idx == 4 or role == "usp_primary":
+            # 价值证明路由：禁止注入 LEFT/RIGHT before-after 权威段
+            f4v = (shot.get("frame4_variant") or plan.get("frame4_variant_id") or "").strip()
+            if f4v == "value_demonstration":
+                shot.pop("frame4_authoritative_en", None)
+                shot.pop("frame4_visual_split_en", None)
+                shot["frame4_efficacy_anchor_en"] = anchor
+                shot["product_usage_frame_lock_en"] = (
+                    f"{target} VALUE DEMO — show correct real use of this SKU; "
+                    f"Never: {profile['forbidden_en']}. Never invent before/after dental or beauty miracles."
+                )
+                shot["conversion_visual_lock_en"] = (
+                    f"FRAME 4 VALUE DEMONSTRATION — Real mid-use proof; NOT a before/after split. {anchor}"
+                )[:2200]
+                continue
             shot["frame4_authoritative_en"] = auth4
             shot["frame4_efficacy_anchor_en"] = anchor
             shot["product_usage_frame_lock_en"] = (

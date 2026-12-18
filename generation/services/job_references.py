@@ -159,5 +159,19 @@ def reference_image_payloads_for_shot(job, shot: dict) -> list[str]:
         attachments = order_attachments_for_shot(attachments, shot)[:1]
     else:
         attachments = order_attachments_for_shot(attachments, shot)
-        attachments = attachments[: max_ref_images_per_grsai_request()]
+        attachments = attachments[: _scene_reference_cap(shot)]
     return [attachment_to_image_payload(a) for a in attachments]
+
+
+_SCENE_REF_MODES = frozenset({"scene_protected", "structure_lock", "creative_protected"})
+
+
+def _scene_reference_cap(shot: dict) -> int:
+    """场景/使用镜产品易畸变：多附几个角度的参考图（有则附），仍受中转上限约束。"""
+    cap = max_ref_images_per_grsai_request()
+    if (shot.get("consistency_generation_mode") or "") in _SCENE_REF_MODES:
+        from Intelligent_agent.model_catalog import fidelity_config
+
+        scene_cap = int(fidelity_config()["scene_ref_images"])
+        cap = max(cap, min(scene_cap, max_ref_images_showcase()))
+    return cap

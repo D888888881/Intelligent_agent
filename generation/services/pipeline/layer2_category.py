@@ -11,6 +11,8 @@ from generation.services.visual_batch_variance import _normalize_category_bucket
 def _visual_style_for_category(category_bucket: str) -> str:
     if category_bucket == "beauty_skincare":
         return "beauty_clean_premium"
+    if category_bucket == "fashion_accessories":
+        return "fashion_editorial_commerce"
     if not category_bucket:
         return "generic_ecommerce"
     return f"category_{category_bucket}"
@@ -29,12 +31,45 @@ def run_layer2_category_strategy(
     prof = MARKETPLACE_PROFILES[mid]
     category_bucket = _normalize_category_bucket(str(product_analysis.get("category") or ""))
     zone = (product_analysis.get("application_zone") or "").strip()
-    if zone in ("hair", "oral", "skin_face", "body_hand", "body_bath") and not category_bucket:
-        category_bucket = "beauty_skincare"
-    if not category_bucket and product_analysis:
-        probe = {"product_analysis": product_analysis}
-        if is_beauty_skincare_plan(probe):
+    # 工具/身体护理器械不得落入美妆桶
+    if zone in ("body_care_device", "handheld_tool", "device", "tool"):
+        category_bucket = "tools"
+    else:
+        try:
+            from generation.services.listing_v2_purchase_path import resolve_category_route_id
+
+            route = resolve_category_route_id(product_analysis, user_prompt)
+        except Exception:
+            route = str(product_analysis.get("product_category_route") or "").strip()
+        if route in ("tools", "small_appliance"):
+            category_bucket = route
+        elif zone in ("hair", "oral", "skin_face", "body_hand", "body_bath") and not category_bucket:
             category_bucket = "beauty_skincare"
+        if category_bucket not in ("tools", "small_appliance") and not category_bucket and product_analysis:
+            probe = {"product_analysis": product_analysis, "user_prompt": user_prompt}
+            if is_beauty_skincare_plan(probe):
+                category_bucket = "beauty_skincare"
+            else:
+                from generation.services.fashion_accessories import (
+                    FASHION_CATEGORY_BUCKET,
+                    plan_is_fashion_accessories,
+                )
+
+                if plan_is_fashion_accessories(probe):
+                    category_bucket = FASHION_CATEGORY_BUCKET
+        elif category_bucket not in ("beauty_skincare", "tools", "small_appliance"):
+            from generation.services.fashion_accessories import (
+                FASHION_CATEGORY_BUCKET,
+                plan_is_fashion_accessories,
+            )
+
+            probe = {
+                "product_analysis": product_analysis,
+                "user_prompt": user_prompt,
+                "category_strategy": {"category_bucket": category_bucket},
+            }
+            if plan_is_fashion_accessories(probe):
+                category_bucket = FASHION_CATEGORY_BUCKET
 
     marketing_strategy = build_marketing_strategy(product_analysis, user_prompt)
 

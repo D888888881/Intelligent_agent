@@ -3235,6 +3235,26 @@ html[data-theme="light"] .theme-switch-btn.is-active {
   cursor: not-allowed;
 }
 
+.lightbox-download-status {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.72);
+  text-align: center;
+}
+
+.lightbox-download-status.hidden {
+  display: none;
+}
+
+.lightbox-download-status.is-error {
+  color: #ffb4b4;
+}
+
+.lightbox-download-status.is-ok {
+  color: #b7f0c8;
+}
+
 .lightbox-close {
   position: absolute;
   top: -40px;

@@ -76,8 +76,13 @@ _NO_TK_TEMPLATE = re.compile(
 
 def wants_reference_guided(prompt: str, *, reference_attachment_count: int = 0) -> bool:
     text = user_intent_snippet(prompt) or (prompt or "")
-    if reference_attachment_count >= 2 and _REFERENCE_DIRECTED.search(text):
+    # 「模仿图二的背景颜色」只借背景色，不是参考图导演模式，仍走套图模板
+    from generation.services.background_color import strip_background_color_phrases
+
+    text_wo_bg = strip_background_color_phrases(text)
+    if reference_attachment_count >= 2 and _REFERENCE_DIRECTED.search(text_wo_bg):
         return True
+    text = text_wo_bg
     if reference_attachment_count >= 1 and _NO_TK_TEMPLATE.search(text) and _GEN_HINT.search(text):
         return True
     return False

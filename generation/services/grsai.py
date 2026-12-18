@@ -165,9 +165,12 @@ def build_generate_payload(
     reference_images: list[str] | None = None,
     aspect_ratio: str = "1:1",
 ) -> dict:
+    from generation.services.prompt_compiler import PROMPT_API_MAX, compile_prompt_for_api
+
+    compiled, _meta = compile_prompt_for_api(prompt or "", max_chars=PROMPT_API_MAX)
     payload = {
         "model": model,
-        "prompt": prompt[:8000],
+        "prompt": compiled[:PROMPT_API_MAX],
         "images": reference_images or [],
         "replyType": settings.GRSAI_REPLY_TYPE,
     }

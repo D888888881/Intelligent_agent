@@ -348,6 +348,20 @@ def build_user_brief_direct_plan(
     if aspect:
         plan["aspect_ratio"] = aspect
     plan = apply_prompt_on_image_language(plan, text)
+    from generation.services.product_consistency import (
+        apply_product_consistency_engine,
+        build_product_dna,
+    )
+
+    if isinstance(analysis, dict) and analysis.get("product_dna"):
+        plan["product_dna"] = analysis["product_dna"]
+    elif isinstance(analysis, dict) and analysis:
+        plan["product_dna"] = build_product_dna(
+            analysis,
+            text,
+            reference_attachment_ids=[],
+        )
+    plan = apply_product_consistency_engine(plan)
     plan["planning_summary"] = format_user_brief_direct_preview_markdown(plan)
     return plan
 

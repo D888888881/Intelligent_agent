@@ -55,6 +55,35 @@ def apply_mandated_human_casts(plan: dict) -> dict:
         except (TypeError, ValueError):
             idx = 0
 
+        # Info Matrix 人物配额优先于旧强制模特规则
+        budget = (shot.get("human_budget") or "").strip().lower()
+        if budget in ("none", "hands", "partial", "full"):
+            if budget == "none":
+                shot["human_cast_mode"] = "none"
+                shot["human_cast_mandatory"] = False
+                shot.pop("human_cast_mandatory_en", None)
+            elif budget == "hands":
+                shot["human_cast_mode"] = "hands"
+                shot["human_cast_mandatory"] = False
+                shot["human_cast_mandatory_en"] = (
+                    "HANDS ONLY — Operate/use the SKU with hands; no full-body fashion portrait."
+                )
+            elif budget == "partial":
+                shot["human_cast_mode"] = shot.get("human_cast_mode") or "partial"
+                shot["human_cast_mandatory"] = False
+            else:
+                shot["human_cast_mode"] = "full"
+                shot["human_cast_mandatory"] = True
+                if not (shot.get("human_cast_mandatory_en") or "").strip():
+                    shot["human_cast_mandatory_en"] = (
+                        "MANDATORY HUMAN — Target buyer using the SKU in a believable daily scene."
+                    )
+            shot["marketing_task_person_locked"] = True
+            continue
+
+        if shot.get("marketing_task_person_locked"):
+            continue
+
         if idx == 4 and tpl == "tk_mx_ecommerce_9":
             zone = (plan.get("product_analysis") or {}).get("application_zone") or ""
             if zone_requires_model(zone):
@@ -100,10 +129,12 @@ def apply_mandated_human_casts(plan: dict) -> dict:
             shot.setdefault("human_cast_encourage_en", hint)
 
     plan["listing_human_mandate_en"] = (
-        "LISTING HUMAN RULES — TK Index 4: model required ONLY when product application zone is "
-        "hair/body/oral/skin (see application_zone); home cleaners show toilet/surface before→after with NO model. "
-        "Index 7 (TK) / 6 (Amazon) MUST show a visible human actively using the SKU — NON-NEGOTIABLE. "
-        "White catalog (2) stays product-only upright packshot. "
-        "Do NOT omit models on frame 7 when mandated; do NOT add models on frame 4 for toilet/cleaning SKUs."
+        "LISTING HUMAN RULES — Obey each frame's Info Matrix human_budget "
+        "(none|hands|partial|full). Full-model lifestyle scenes are capped by category. "
+        "TK Index 4: model only when application zone needs it; cleaners may be surface-only. "
+        "Index 7 may be hands-only for tools/appliances. White catalog (2) stays product-only."
     )
+    from generation.services.fashion_accessories import apply_fashion_accessories_diversity
+
+    plan = apply_fashion_accessories_diversity(plan)
     return plan

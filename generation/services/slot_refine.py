@@ -1,92 +1,47 @@
-"""单槽位套图修复：商品原图 + 当前成图双参考，生成候选后再由用户确认替换。"""
+"""单槽位套图修复：商品原图 + 当前成图双参考，生成候选后再由用户确认替换。
+
+修图逻辑由 image_retouch_engine 负责（意图解析 / 模式编译 / 无变化验收重试）。
+"""
 
 from __future__ import annotations
 
 import logging
-import re
 
 from django.core.files.base import ContentFile
 
 from generation.models import GeneratedImage, GenerationJob, SlotRefineCandidate
 from generation.services.grsai import GrsaiError, attachment_to_image_payload, storage_file_to_image_payload
 from generation.services.image_gen import generate_image_file
-from generation.services.model_strategy import model_family
+from generation.services.image_retouch_engine import (
+    EditIntent,
+    MODE_PRODUCT_FIX,
+    MODE_SCALE,
+    RETOUCH_AVOID,
+    accept_retouch_result,
+    boost_intent_for_retry,
+    compile_retouch_prompt,
+    is_product_consistency_edit,
+    is_scale_edit_request,
+    parse_edit_intent,
+    parse_scale_ops,
+    scale_magnitude_phrase,
+    scrub_identity_noise,
+)
 from generation.services.image_text_policy import on_image_text_mandate_for_plan
+from generation.services.model_strategy import model_family
 from generation.services.prompt_builder import is_reference_refusal_error, is_violation_error
 
 logger = logging.getLogger(__name__)
 
-SLOT_REFINE_AVOID = (
-    "collage, grid layout, split screen, multiple panels, watermark, wrong SKU, "
-    "redesigned packaging, altered label, wrong bottle color, duplicate reference packshot, "
-    "full scene replacement, unrelated new background, new camera angle, relayout of headline or CTA, "
-    "Chinese text, Chinese characters, hanzi, added 中文 captions, blurry text, low resolution, "
-    "unchanged copy of reference image 2, identical output when edit requests resize, "
-    "unchanged wrong product or prop in scene, generic substitute instead of reference SKU"
-)
+# Backward-compatible aliases for older imports / tests.
+SLOT_REFINE_AVOID = RETOUCH_AVOID
+_scrub_identity_noise = scrub_identity_noise
+_is_scale_edit_request = is_scale_edit_request
+_is_product_consistency_edit = is_product_consistency_edit
+_parse_scale_ops = parse_scale_ops
+_scale_magnitude_phrase = scale_magnitude_phrase
 
-_SCALE_KEYWORDS = (
-    "缩小",
-    "变小",
-    "小一点",
-    "小一些",
-    "小一下",
-    "缩小一点",
-    "缩小一些",
-    "修小",
-    "略小",
-    "稍微",
-    "适当",
-    "smaller",
-    "shrink",
-    "reduce size",
-    "scale down",
-    "enlarge",
-    "放大",
-    "变大",
-    "larger",
-    "scale up",
-)
-
-_SCALE_STRONG = ("大幅", "大幅度", "大缩", "明显", "很多", " greatly", "much smaller", "significantly")
-_SCALE_SUBTLE = ("一点", "一下", "稍微", "适当", "略", "slightly", "a bit", "a little")
-
-_CONSISTENCY_ISSUE = (
-    "不一致",
-    "不符",
-    "不符合",
-    "不对",
-    "不像",
-    "错了",
-    "有误",
-    "不匹配",
-    "不一样",
-    "和原产品",
-    "和商品",
-    "和参考",
-    "产品图",
-    "原产品",
-    "实物",
-    "mismatch",
-    "inconsistent",
-    "wrong product",
-    "doesn't match",
-    "does not match",
-    "not the same",
-)
-_CONSISTENCY_ACTION = (
-    "修复",
-    "纠正",
-    "改正",
-    "换成",
-    "改成",
-    "替换",
-    "对齐",
-    "fix",
-    "correct",
-    "replace",
-    "match",
-)
+MAX_RETOUCH_RETRIES = 2  # initial attempt + up to 2 boosted retries
 
 
 def _shot_for_index(plan: dict, index: int) -> dict | None:
@@ -97,108 +52,34 @@ def _shot_for_index(plan: dict, index: int) -> dict | None:
 
 
 def _identity_snippet(plan: dict, *, max_len: int = 800) -> str:
-    identity = (
+    identity = scrub_identity_noise(
         plan.get("identity_lock") or plan.get("product_identity") or plan.get("subject_lock") or ""
-    ).strip()
+    )
     if not identity:
         return ""
     cap = max(200, max_len)
     return f"SKU identity (when product is visible): {identity[:cap]}"
 
 
-def _is_scale_edit_request(user_prompt: str) -> bool:
-    u = user_prompt or ""
-    if not u.strip():
-        return False
-    lower = u.lower()
-    if any(k in u or k in lower for k in _SCALE_KEYWORDS):
-        return True
-    return bool(re.search(r"缩.{0,4}小|变.{0,2}小|小.{0,2}一[点儿下]", u))
-
-
-def _scale_magnitude_phrase(user_prompt: str) -> str:
-    u = user_prompt or ""
-    lower = u.lower()
-    if any(s in u for s in _SCALE_STRONG[:5]) or "much smaller" in lower or "significantly" in lower:
-        return "about 35–50% of the current apparent size"
-    if any(s in u for s in _SCALE_SUBTLE) or "slightly" in lower or "a bit" in lower:
-        return "about 75–82% of the current apparent size (clearly smaller but not tiny)"
-    return "about 70–80% of the current apparent size"
-
-
-def _ref_frame_sku_labels(ref_layout: str) -> tuple[str, str]:
-    layout = (ref_layout or "sku_first").lower()
-    if layout == "canvas_first":
-        return "reference image 1 (listing frame)", "reference image 2 (SKU packshot)"
-    if layout == "canvas_only":
-        return "the attached listing frame", "the SKU description in this prompt"
-    return "reference image 2 (listing frame)", "reference image 1 (SKU packshot)"
-
-
 def _scale_edit_directive(user_prompt: str, *, ref_layout: str = "sku_first") -> str:
-    if not _is_scale_edit_request(user_prompt):
+    """Compat wrapper — prefer compile_retouch_prompt via parse_edit_intent."""
+    intent = parse_edit_intent(user_prompt)
+    if intent.mode != MODE_SCALE:
         return ""
-    frame, _sku = _ref_frame_sku_labels(ref_layout)
-    mag = _scale_magnitude_phrase(user_prompt)
-    return (
-        "REQUIRED VISIBLE CHANGE — the edit request is a size/scale adjustment. "
-        f"Resize the object named in the primary edit to {mag} in {frame}. "
-        "The difference must be obvious when comparing side-by-side at listing thumbnail size. "
-        "Keep the object in the same screen region; update shadows and floor contact naturally. "
-        f"Do NOT return a nearly pixel-identical copy of {frame}."
-    )
-
-
-def _is_product_consistency_edit(user_prompt: str) -> bool:
-    u = user_prompt or ""
-    if not u.strip():
-        return False
-    lower = u.lower()
-    has_issue = any(k in u or k in lower for k in _CONSISTENCY_ISSUE)
-    has_action = any(k in u or k in lower for k in _CONSISTENCY_ACTION)
-    if has_issue and has_action:
-        return True
-    if has_issue:
-        return True
-    return bool(
-        re.search(
-            r"(产品|商品|包装|sku|夹子|工具|手持|拿着|瓶子|牙膏|抓取).{0,16}(不一致|不对|不符|不像|错了)",
-            u,
-            re.IGNORECASE,
-        )
-    )
-
-
-def _edit_focus_clause(user_prompt: str, *, sku_label: str) -> str:
-    u = user_prompt or ""
-    for pat in (
-        r"(?:图中|图片中|画面里)?(?:女人|女性|模特)?(?:手中|手里|手持)(?:的)?(.+?)(?:和|与|跟)",
-        r"手持的(.+?)(和|与|跟)",
-        r"拿着(.+?)(和|与|跟)",
-    ):
-        m = re.search(pat, u)
-        if m:
-            obj = m.group(1).strip("的 ")
-            if obj:
-                return f"Focus correction on this in-scene item: {obj} (must match {sku_label})."
-    return ""
+    return compile_retouch_prompt(intent, ref_layout=ref_layout)
 
 
 def _product_consistency_directive(user_prompt: str, *, ref_layout: str = "sku_first") -> str:
-    if not _is_product_consistency_edit(user_prompt):
+    intent = parse_edit_intent(user_prompt)
+    if intent.mode != MODE_PRODUCT_FIX:
         return ""
-    frame, sku = _ref_frame_sku_labels(ref_layout)
-    focus = _edit_focus_clause(user_prompt, sku_label=sku)
-    parts = [
-        f"REQUIRED PRODUCT CORRECTION — {frame} shows the wrong product, prop, or SKU variant. "
-        "Repaint or replace ONLY the incorrect in-scene product/handheld item described in the primary edit "
-        f"so it matches {sku} (exact model, shape, materials, logo, label, and colors). "
-        f"Keep the person, pose, hand grip, camera angle, background, lighting, on-image text, and overall layout from {frame}. "
-        f"The before/after comparison must clearly show the product fix — do NOT return an unchanged duplicate of {frame}.",
-    ]
-    if focus:
-        parts.append(focus)
-    return " ".join(parts)
+    return compile_retouch_prompt(intent, ref_layout=ref_layout)
+
+
+def _plan_identity_lock(plan: dict) -> str:
+    return scrub_identity_noise(
+        plan.get("identity_lock") or plan.get("product_identity") or plan.get("subject_lock") or ""
+    )
 
 
 def build_slot_refine_prompt(
@@ -211,6 +92,7 @@ def build_slot_refine_prompt(
     ref_layout: str = "sku_first",
     reference_mode: str = "dual",
     reference_count: int = 1,
+    intent: EditIntent | None = None,
 ) -> str:
     user = (user_prompt or "").strip()
     plan = job.plan_json or {}
@@ -249,104 +131,23 @@ def build_slot_refine_prompt(
             "Output: one photorealistic full-frame photo. No collage. No instructional text in the image."
         )
         if locale:
-            parts.append(f"If marketing copy appears, use locale {locale} short callouts only when the prompt asks.")
+            parts.append(
+                f"If marketing copy appears, use locale {locale} short callouts only when the prompt asks."
+            )
         parts.append(f"Avoid: {SLOT_REFINE_AVOID}")
         return " ".join(parts)
 
-    scale_edit = _is_scale_edit_request(user)
-    consistency_edit = _is_product_consistency_edit(user) and not scale_edit
-
-    head = f"Retouch e-commerce listing frame #{slot_index}"
-    if role:
-        head += f" ({role})"
-    head += "."
-
-    parts: list[str] = []
-
-    if mode == "forced_attach":
-        parts.append(
-            "Two reference images are already attached in the images array "
-            "(image 1 = SKU, image 2 = frame to edit). Generate the edited photograph now; "
-            "never reply with text asking for uploads or reference photos."
-        )
-    elif mode == "moderation_safe":
-        parts.append(
-            "Professional TikTok Shop e-commerce listing photo, square format, safe commercial content, "
-            "no people, no hands, no faces, no nudity."
-        )
-    elif family == "gpt_image":
-        parts.append(
-            "The images array already contains both references. Output the retouched listing image directly."
-        )
-
-    parts.append(head)
-    parts.append(on_image_text_mandate_for_plan(plan))
-    parts.append(
-        f"Primary edit request (apply visually; do NOT print this instruction as on-image text): {user}"
+    edit_intent = intent or parse_edit_intent(user)
+    return compile_retouch_prompt(
+        edit_intent,
+        slot_index=slot_index,
+        role=role,
+        locale=locale,
+        identity_lock=_plan_identity_lock(plan),
+        ref_layout=ref_layout,
+        image_family=family or "",
+        runtime_mode=mode,
     )
-
-    consistency_directive = _product_consistency_directive(user, ref_layout=ref_layout)
-    scale_directive = (
-        _scale_edit_directive(user, ref_layout=ref_layout) if not consistency_edit else ""
-    )
-    if consistency_directive:
-        parts.append(consistency_directive)
-        parts.append(
-            "Reference image 1 is the ground-truth SKU for the corrected product in the scene — "
-            "use its industrial design and colors, not a generic look-alike."
-        )
-        parts.append(
-            "Keep everything else in the frame identical to reference image 2 except the corrected product geometry and appearance."
-        )
-    elif scale_directive:
-        parts.append(scale_directive)
-        parts.append(
-            "Keep background, on-image marketing text, props other than the resized product, camera angle, "
-            "and overall layout the same as reference image 2."
-        )
-    else:
-        parts.append(
-            "Use reference image 2 as the base photograph. Change ONLY what the edit request specifies; "
-            "keep scene, camera angle, lighting direction, props, and overall layout as image 2 unless the edit asks otherwise."
-        )
-
-    if family == "banana":
-        if consistency_edit:
-            parts.append(
-                "For product correction: embed the SKU from image 1 into the lifestyle frame of image 2 — "
-                "do not replace the whole scene with image 1's packshot."
-            )
-        else:
-            parts.append(
-                "Reference image 1 is for packaging graphics, label text, logo, and colors only — "
-                "do not paste image 1's packshot layout or camera pose into the frame."
-            )
-    elif consistency_edit:
-        parts.append(
-            "Reference image 1 defines the exact product to render in the model's hands or in-scene placement."
-        )
-    else:
-        parts.append(
-            "Reference image 1 locks product packaging, logo, label, and colors when the product appears in the frame."
-        )
-
-    if consistency_edit:
-        identity_max = 900
-    elif scale_edit:
-        identity_max = 320
-    else:
-        identity_max = 800
-    identity = _identity_snippet(plan, max_len=identity_max)
-    if identity and mode != "moderation_safe":
-        parts.append(identity)
-
-    parts.append(
-        "Output: one photorealistic full-frame photo. No collage. No instructional text in the image."
-    )
-    if locale and mode != "moderation_safe":
-        parts.append(f"If the frame contains marketing copy, keep language consistent with locale {locale}.")
-    parts.append(f"Avoid: {SLOT_REFINE_AVOID}")
-    return " ".join(parts)
 
 
 def _image_model_for_job(job: GenerationJob) -> str:
@@ -411,6 +212,11 @@ def _slot_refine_reference_images(
     return product_payloads + [slot_payload]
 
 
+def _read_base_canvas_bytes(gen_img: GeneratedImage) -> bytes:
+    with gen_img.file.open("rb") as f:
+        return f.read()
+
+
 def _generate_slot_refine_file(
     *,
     job: GenerationJob,
@@ -424,15 +230,19 @@ def _generate_slot_refine_file(
     ref_mode = (candidate.reference_mode if candidate else "dual") or "dual"
     refs = _slot_refine_reference_images(job, gen_img, candidate=candidate)
     ref_purpose = "slot_refine_upload" if ref_mode == "upload_only" else "slot_refine"
-    prompt_body = build_slot_refine_prompt(
-        user_prompt=user_prompt,
-        job=job,
-        slot_index=slot_index,
-        image_model=image_model,
-        mode="standard",
-        reference_mode=ref_mode,
-        reference_count=len(refs),
-    )
+    intent = parse_edit_intent(user_prompt) if ref_mode != "upload_only" else None
+
+    def _prompt_for(edit_intent: EditIntent | None, runtime_mode: str = "standard") -> str:
+        return build_slot_refine_prompt(
+            user_prompt=user_prompt,
+            job=job,
+            slot_index=slot_index,
+            image_model=image_model,
+            mode=runtime_mode,
+            reference_mode=ref_mode,
+            reference_count=len(refs),
+            intent=edit_intent,
+        )
 
     def _call(body: str) -> ContentFile:
         return generate_image_file(
@@ -445,34 +255,67 @@ def _generate_slot_refine_file(
             reference_purpose=ref_purpose,
         )
 
-    try:
-        return _call(prompt_body)
-    except Exception as exc:
-        if is_reference_refusal_error(exc):
-            forced = build_slot_refine_prompt(
-                user_prompt=user_prompt,
-                job=job,
-                slot_index=slot_index,
-                image_model=image_model,
-                mode="forced_attach",
-                reference_mode=ref_mode,
-                reference_count=len(refs),
-            )
-            return _call(forced)
-        if is_violation_error(exc):
-            safe = build_slot_refine_prompt(
-                user_prompt=user_prompt,
-                job=job,
-                slot_index=slot_index,
-                image_model=image_model,
-                mode="moderation_safe",
-                reference_mode=ref_mode,
-                reference_count=len(refs),
-            )
-            return _call(safe)
-        if isinstance(exc, GrsaiError):
-            raise
-        raise GrsaiError(str(exc)) from exc
+    def _call_with_fallbacks(edit_intent: EditIntent | None) -> ContentFile:
+        prompt_body = _prompt_for(edit_intent, "standard")
+        try:
+            return _call(prompt_body)
+        except Exception as exc:
+            if is_reference_refusal_error(exc):
+                return _call(_prompt_for(edit_intent, "forced_attach"))
+            if is_violation_error(exc):
+                return _call(_prompt_for(edit_intent, "moderation_safe"))
+            if isinstance(exc, GrsaiError):
+                raise
+            raise GrsaiError(str(exc)) from exc
+
+    # upload_only: no base-canvas acceptance loop
+    if ref_mode == "upload_only" or intent is None:
+        return _call_with_fallbacks(None)
+
+    base_bytes = _read_base_canvas_bytes(gen_img)
+    current_intent = intent
+    last_file: ContentFile | None = None
+    last_accept_reason = ""
+
+    for attempt in range(MAX_RETOUCH_RETRIES + 1):
+        content_file = _call_with_fallbacks(current_intent)
+        last_file = content_file
+        after_bytes = content_file.read()
+        content_file.seek(0)
+        verdict = accept_retouch_result(base_bytes, after_bytes, current_intent)
+        logger.info(
+            "slot refine accept job=%s slot=%s mode=%s intensity=%s attempt=%s ok=%s mad=%.2f edge=%.2f",
+            job.id,
+            slot_index,
+            current_intent.mode,
+            current_intent.intensity,
+            attempt,
+            verdict.ok,
+            verdict.mad,
+            verdict.edge_mad,
+        )
+        if verdict.ok:
+            return content_file
+        last_accept_reason = verdict.reason
+        if attempt >= MAX_RETOUCH_RETRIES:
+            break
+        current_intent = boost_intent_for_retry(current_intent)
+        logger.info(
+            "slot refine retry boost job=%s slot=%s -> intensity=%s",
+            job.id,
+            slot_index,
+            current_intent.intensity,
+        )
+
+    # Still return best effort so the user can review; surface reason in logs.
+    logger.warning(
+        "slot refine accepted with residual no-change risk job=%s slot=%s reason=%s",
+        job.id,
+        slot_index,
+        last_accept_reason,
+    )
+    assert last_file is not None
+    return last_file
 
 
 def run_slot_refine_candidate(candidate_id: int) -> None:
@@ -520,12 +363,15 @@ def run_slot_refine_candidate(candidate_id: int) -> None:
     candidate.status = SlotRefineCandidate.Status.RUNNING
     candidate.error_message = ""
     candidate.save(update_fields=["status", "error_message"])
+    intent = parse_edit_intent(candidate.prompt or "")
     logger.info(
-        "slot refine calling image api candidate=%s job=%s slot=%s mode=%s model=%s",
+        "slot refine calling image api candidate=%s job=%s slot=%s mode=%s retouch=%s/%s model=%s",
         candidate.id,
         job.id,
         slot_index,
         ref_mode,
+        intent.mode,
+        intent.intensity,
         (candidate.image_model or "").strip(),
     )
 

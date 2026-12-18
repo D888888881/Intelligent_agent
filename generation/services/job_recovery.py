@@ -24,12 +24,12 @@ def maybe_recover_stuck_generation_job(job: GenerationJob) -> GenerationJob:
     """
     若任务已标记 RUNNING、策划已完成，但 run_generation_job 从未设置 started_at，
     则尝试重新派发（常见于 Celery 未启动或首次 delay 丢失）。
+
+    另：started_at 已写、全部镜仍 pending（prepare 线程崩溃）时也重派/失败收尾。
     """
     if job.status != GenerationJob.Status.RUNNING:
         return job
     if job.cancel_requested:
-        return job
-    if job.started_at:
         return job
 
     plan = job.plan_json or {}
@@ -41,24 +41,34 @@ def maybe_recover_stuck_generation_job(job: GenerationJob) -> GenerationJob:
 
     from django.utils.dateparse import parse_datetime
 
-    dispatched_raw = plan.get("_dispatched_at")
-    ref = job.created_at
-    if dispatched_raw:
-        dt = parse_datetime(dispatched_raw)
-        if dt:
-            if timezone.is_naive(dt):
-                dt = timezone.make_aware(dt, timezone.get_current_timezone())
-            ref = dt
-    age = (timezone.now() - ref).total_seconds()
-    if age < _REDISPATCH_GRACE_SECONDS:
-        return job
+    # prepare 崩溃后的僵尸：有 started_at，镜全 pending，超过宽限后重派
+    if job.started_at:
+        pending_only = not job.images.exclude(status="pending").exists() and job.images.exists()
+        if not pending_only:
+            return job
+        age = (timezone.now() - job.started_at).total_seconds()
+        if age < max(_REDISPATCH_GRACE_SECONDS * 3, 45):
+            return job
+    else:
+        pending_only = False
+        dispatched_raw = plan.get("_dispatched_at")
+        ref = job.created_at
+        if dispatched_raw:
+            dt = parse_datetime(dispatched_raw)
+            if dt:
+                if timezone.is_naive(dt):
+                    dt = timezone.make_aware(dt, timezone.get_current_timezone())
+                ref = dt
+        age = (timezone.now() - ref).total_seconds()
+        if age < _REDISPATCH_GRACE_SECONDS:
+            return job
 
     attempts = int(plan.get("_dispatch_recovery") or 0)
     if attempts >= _MAX_REDISPATCH:
         job.status = GenerationJob.Status.FAILED
         job.error_message = (
-            "生图 worker 未响应（.env 设 CELERY_TASK_ALWAYS_EAGER=True 后重启 Django；"
-            "或运行 celery worker -Q image；或 GEN_FORCE_INPROCESS_DISPATCH=True）"
+            "生图 worker 未响应或策划刷新崩溃（请重启 Django；"
+            ".env 已设 CELERY_TASK_ALWAYS_EAGER=True 时改代码后必须重启 runserver）"
         )
         job.finished_at = timezone.now()
         job.save(update_fields=["status", "error_message", "finished_at"])
@@ -73,8 +83,10 @@ def maybe_recover_stuck_generation_job(job: GenerationJob) -> GenerationJob:
 
     plan = dict(plan)
     plan["_dispatch_recovery"] = attempts + 1
+    # 重派前清 started_at，避免再次被当成「已启动」跳过
     job.plan_json = plan
-    job.save(update_fields=["plan_json"])
+    job.started_at = None
+    job.save(update_fields=["plan_json", "started_at"])
 
     from generation.services.dispatch import _dispatch_task
     from generation.tasks import run_generation_job
@@ -82,9 +94,10 @@ def maybe_recover_stuck_generation_job(job: GenerationJob) -> GenerationJob:
     _dispatch_task(run_generation_job, job.id, prefer_inprocess=True)
 
     logger.warning(
-        "job=%s redispatch run_generation_job attempt=%s age=%.0fs",
+        "job=%s redispatch run_generation_job attempt=%s age=%.0fs pending_only=%s",
         job.id,
         attempts + 1,
         age,
+        pending_only,
     )
     return job

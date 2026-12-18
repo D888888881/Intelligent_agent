@@ -7,11 +7,14 @@ from generation.services.ecommerce_strategy import TK_MX_NINE_FRAME_MATRIX
 _FRAME_BY_INDEX = {int(f["index"]): f for f in TK_MX_NINE_FRAME_MATRIX}
 
 FRAME4_ROLE_SUPREMACY_EN = (
-    "TK FRAME 4 ROLE SUPREMACY — This image is INDEX 4 ONLY: usp_primary, before_after_visual. "
-    "Deliver ONE photo: MODEL + visible before→after transformation on the correct application zone + hero SKU. "
+    "TK FRAME 4 ROLE SUPREMACY — This image is INDEX 4 ONLY: usp_primary. "
+    "Route A (default): value_demonstration — one real-use / capacity / worn-in-use / install moment "
+    "that proves how to use it (NOT a fake before/after split). "
+    "Route B (only when transform zone + authoritative copy allow): before_after_visual — "
+    "ONE photo with visible before→after on the correct application zone + hero SKU; "
+    "no antes/después/before/after labels. "
     "FORBIDDEN OUTPUT: trust lifestyle (frame 6), category compare (frame 5), hero-only poster (frame 1), "
-    "white packshot (frame 2), step tutorial, generic product on counter with NO contrast. "
-    "Ignore any other-frame instructions below that conflict with this role."
+    "white packshot (frame 2). Ignore other-frame instructions that conflict with the active route."
 )
 
 MEDIUM_RICH_LAYOUT_EN = (
@@ -27,30 +30,37 @@ MEDIUM_RICH_LAYOUT_EN = (
 
 ROLE_PREAMBLE: dict[int, str] = {
     1: (
-        "TK INDEX 1 — hero_hook: filled scroll-stopper scene plus a large Spanish text panel for ONE claim."
+        "TK INDEX 1 — click attraction: hero_image_route aware (impact / white-bg marketing / scene / "
+        "function / quantity). White-marketing OK but MUST differ from index-2 zero-copy catalog. ONE claim."
     ),
-    2: "TK INDEX 2 — white_bg_catalog: pure white compliance, zero added text.",
+    2: "TK INDEX 2 — product truth: pure #FFFFFF compliance catalog, zero added text.",
     3: (
-        "TK INDEX 3 — pain_empathy (batch variant): a filled benefit scene plus a large Spanish text panel for ONE claim."
+        "TK INDEX 3 — ONE core purchase reason only (category-routed). "
+        "NOT quality macro (frame5), NOT usage demo (frame4), NOT felt benefit (frame6)."
     ),
-    4: FRAME4_ROLE_SUPREMACY_EN,
+    4: (
+        "TK INDEX 4 — value proof: correct use / worn / capacity / install by default; "
+        "before/after only when allowed — one job only."
+    ),
     5: (
-        "TK INDEX 5 — usp_secondary (flex variant): specs/compare/steps/kit/functions — "
-        "one flex job only, with a filled scene and a large Spanish text panel for ONE claim."
+        "TK INDEX 5 — credibility/quality (structure/material/craft/ingredient). "
+        "NOT purchase pack-size decision (frame8)."
     ),
     6: (
-        "TK INDEX 6 — usage benefit: what the user gains after use; model allowed; "
-        "a lived-in payoff scene that fills the frame; this frame's benefit as headline, two-line introduction, and three proof lines."
+        "TK INDEX 6 — felt benefit after use; NOT a second how-to (frame4); "
+        "lived-in payoff with ONE benefit claim panel."
     ),
     7: (
-        "TK INDEX 7 — ease_objection: MANDATORY model face + half/3/4 body using SKU in Mexico daily UGC; "
-        "a real daily scene that fills the frame and a large Spanish text panel for ONE claim; NOT frame-4 compare."
+        "TK INDEX 7 — audience immersion: MANDATORY Mexico-local model, real life, UGC; "
+        "NOT functional proof (frame4), NOT scroll hero (frame1)."
     ),
     8: (
-        "TK INDEX 8 — value_stack: a filled kit/spec scene plus a large Spanish text panel for ONE value claim."
+        "TK INDEX 8 — clear top purchase objection with verified size/net/qty/fit/kit only; "
+        "never invent multi-color or multi-pack."
     ),
     9: (
-        "TK INDEX 9 — lifestyle_payoff: a filled closing scene plus a large Spanish text panel for ONE closing claim."
+        "TK INDEX 9 — conversion close (gift/daily/kit/multi-scene); "
+        "do NOT only restatement frame-3 core claim."
     ),
 }
 
@@ -81,14 +91,21 @@ def apply_tk_frame_role_preambles(plan: dict) -> dict:
             from generation.services.product_usage_semantics import zone_requires_model
 
             zone = (plan.get("product_analysis") or {}).get("application_zone") or ""
+            f4v = (shot.get("frame4_variant") or plan.get("frame4_variant_id") or "").strip()
             if zone_requires_model(zone):
                 shot["tk_frame_role_preamble_en"] = FRAME4_ROLE_SUPREMACY_EN
+            elif f4v == "value_demonstration":
+                shot["tk_frame_role_preamble_en"] = (
+                    "TK FRAME 4 ROLE SUPREMACY — INDEX 4 ONLY: usp_primary, value_demonstration. "
+                    "Show correct real use / operate / capacity proof of the hero SKU — "
+                    "NOT a before/after split, NOT trust lifestyle (frame 6)."
+                )
             else:
                 shot["tk_frame_role_preamble_en"] = (
-                    "TK FRAME 4 ROLE SUPREMACY — INDEX 4 ONLY: usp_primary, before_after_visual on "
-                    "the cleaned OBJECT/SURFACE (e.g. toilet bowl, tile) — NO human model. "
-                    "Hero cleaner SKU visible; pure visual stained→sparkling contrast; "
-                    "zero antes/después/marketing overlay text. "
+                    "TK FRAME 4 ROLE SUPREMACY — INDEX 4 ONLY: usp_primary. "
+                    "If before_after_visual: cleaned OBJECT/SURFACE contrast (e.g. toilet/tile) — NO human model; "
+                    "hero SKU visible; zero antes/después labels. "
+                    "If value_demonstration: correct real use only. "
                     "FORBIDDEN: skin lotion compare, hair transform, trust lifestyle (frame 6)."
                 )
             shot["tk_frame_role_supremacy_en"] = (

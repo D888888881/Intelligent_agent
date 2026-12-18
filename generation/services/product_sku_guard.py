@@ -36,12 +36,16 @@ _GENERIC_HALUCINATION_NEEDLES = (
 
 
 def primary_product_noun_en(analysis: dict, user_prompt: str = "") -> str:
-    for key in ("product_name_en", "category", "primary_function"):
-        v = (analysis.get(key) or "").strip()
-        if v:
-            return v[:200]
-    up = (user_prompt or "").strip()
-    return up[:240] if up else "the exact product from the user brief and reference identity"
+    from generation.services.prompt_variables import looks_like_asset_id, safe_product_noun_en
+
+    noun = safe_product_noun_en(
+        analysis,
+        user_prompt,
+        fallback="the exact product from the user brief and reference identity",
+    )
+    if looks_like_asset_id(noun):
+        return "the exact product from the user brief and reference identity"
+    return noun[:200]
 
 
 def _generic_text_suspect(text: str) -> bool:

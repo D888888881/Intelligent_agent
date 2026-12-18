@@ -77,6 +77,9 @@ def run_listing_pipeline(
         preset_skin = "caucasian"
     plan["cast_skin_preset"] = preset_skin
     plan["background_mode"] = _background_mode_from_existing(existing_plan)
+    from generation.services.background_color import carry_background_color
+
+    plan = carry_background_color(plan, existing_plan)
     plan["category_strategy"] = {
         k: v for k, v in category_strategy.items() if k != "ecommerce_strategy"
     }
@@ -87,6 +90,12 @@ def run_listing_pipeline(
     from generation.services.listing_copy_language import apply_prompt_on_image_language
 
     plan = apply_prompt_on_image_language(plan, job.prompt)
+    # 将 L1 DNA 提到 plan，并在创意层之前施加一致性引擎（优先级高于创意）
+    if isinstance(product_analysis.get("product_dna"), dict):
+        plan["product_dna"] = product_analysis["product_dna"]
+    from generation.services.product_consistency import apply_product_consistency_engine
+
+    plan = apply_product_consistency_engine(plan)
 
     from generation.services.aspect_ratio import merge_user_aspect_into_plan
 
@@ -100,6 +109,18 @@ def run_listing_pipeline(
     from generation.services.ingredient_frame_policy import apply_ingredient_frame_policy
 
     plan = apply_ingredient_frame_policy(plan)
+    # 卖点先行：品类卖点池 → 证据分级 → 按图分发 → 每图营销任务单（目前覆盖鞋/包）
+    from generation.services.selling_point_engine import apply_selling_point_engine
+
+    plan = apply_selling_point_engine(plan, job=job)
+    if plan.get("selling_point_engine") and (plan.get("plan_template") or "") == "tk_mx_ecommerce_9":
+        try:
+            from generation.services.tk_mx_listing import format_step1_preview_markdown
+
+            plan["planning_summary"] = format_step1_preview_markdown(plan)
+        except Exception:
+            pass
+    plan = apply_product_consistency_engine(plan)
 
     if not run_after_prepare:
         plan["awaiting_generation_confirm"] = True
@@ -119,6 +140,7 @@ def run_listing_pipeline(
         user_prompt=job.prompt,
         image_count=image_count,
     )
+    plan = apply_product_consistency_engine(plan)
     pipeline["layers"]["L5"] = l5
     plan["agent_pipeline"] = pipeline
     return plan, image_count, pipeline
@@ -153,13 +175,19 @@ def run_generic_pipeline(
         reference_attachment_count=len(attachments),
     )
     plan["user_prompt"] = job.prompt
+    if isinstance(product_analysis.get("product_dna"), dict):
+        plan["product_dna"] = product_analysis["product_dna"]
     preset_skin = (existing_plan.get("cast_skin_preset") or "caucasian").strip().lower()
     if preset_skin not in ("caucasian", "diverse", "black_only"):
         preset_skin = "caucasian"
     plan["cast_skin_preset"] = preset_skin
     plan["background_mode"] = _background_mode_from_existing(existing_plan)
+    from generation.services.background_color import carry_background_color
+
+    plan = carry_background_color(plan, existing_plan)
 
     from generation.services.aspect_ratio import merge_user_aspect_into_plan
+    from generation.services.product_consistency import apply_product_consistency_engine
 
     plan = merge_user_aspect_into_plan(plan, existing_plan)
 
@@ -189,13 +217,14 @@ def run_generic_pipeline(
             prev = (plan.get("planning_summary") or "").strip()
             plan["planning_summary"] = f"{prev}\n\n{action_md}".strip() if prev else action_md
 
-    if not run_after_prepare:
-        plan["awaiting_generation_confirm"] = True
-        plan["plan_ready"] = True
-
     ids = [a.id for a in attachments]
     if ids:
         plan["reference_attachment_ids"] = ids
+    plan = apply_product_consistency_engine(plan)
+
+    if not run_after_prepare:
+        plan["awaiting_generation_confirm"] = True
+        plan["plan_ready"] = True
 
     plan, image_count, l5 = run_layer5_generation_prepare(
         plan,
@@ -206,6 +235,15 @@ def run_generic_pipeline(
         user_prompt=job.prompt,
         image_count=image_count,
     )
+    plan = apply_product_consistency_engine(plan)
+    try:
+        from generation.services.usage_product_integrity import apply_usage_product_integrity
+        from generation.services.footwear_structure import apply_footwear_structure_locks
+
+        plan = apply_usage_product_integrity(plan)
+        plan = apply_footwear_structure_locks(plan)
+    except Exception:
+        pass
     pipeline["layers"]["L4"] = layer_snapshot("L4_bundle_creative", status="skip", summary={"reason": "non_listing"})
     pipeline["layers"]["L5"] = l5
     plan["agent_pipeline"] = pipeline

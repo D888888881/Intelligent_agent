@@ -213,6 +213,85 @@ def _generate_shot_with_optional_violation_retry(
         raise
 
 
+def _generate_with_fidelity_guard(
+    *,
+    job,
+    shot,
+    plan,
+    index,
+    prompt,
+    gen_img,
+    generate,
+    has_reference: bool,
+):
+    """生成 → 与参考图对比质检 → 走样则带纠偏指令重生成（失败开放，保留最佳版本）。"""
+    from generation.services.product_fidelity import (
+        evaluate_fidelity,
+        reference_data_urls_for_shot,
+        run_with_fidelity_loop,
+        shot_needs_fidelity_check,
+    )
+
+    if not shot_needs_fidelity_check(shot, plan, has_reference=has_reference):
+        return generate(prompt)
+
+    ref_urls = reference_data_urls_for_shot(job, shot)
+    if not ref_urls:
+        return generate(prompt)
+
+    dna_text = (plan.get("product_dna_fingerprint_en") or "")[:700]
+    fw = plan.get("footwear_structure") or (plan.get("product_dna") or {}).get("footwear_structure") or {}
+    structure_hint = ""
+    try:
+        from generation.services.footwear_structure import fidelity_structure_hint
+
+        structure_hint = fidelity_structure_hint(fw if isinstance(fw, dict) else {})
+    except Exception:  # noqa: BLE001
+        structure_hint = ""
+
+    # 总质检关时：使用场景保真 / 鞋带专项仍自动质检，最多重试 2 次
+    from generation.services.product_fidelity import fidelity_enabled, fidelity_max_retries
+
+    usage_auto = (not fidelity_enabled()) and bool(
+        shot.get("usage_product_qa") or shot.get("footwear_strap_qa")
+    )
+    max_retries = 2 if usage_auto else fidelity_max_retries()
+
+    def _check(content_file):
+        try:
+            content_file.seek(0)
+            raw = content_file.read()
+            content_file.seek(0)
+        except Exception:  # noqa: BLE001
+            return evaluate_fidelity([], b"")
+        return evaluate_fidelity(
+            ref_urls,
+            raw,
+            dna_text=dna_text,
+            structure_hint=structure_hint,
+            footwear_structure=fw if isinstance(fw, dict) else None,
+        )
+
+    def _log(msg: str) -> None:
+        logger.info("job=%s shot=%s fidelity %s", job.id, index, msg)
+
+    out, res, history = run_with_fidelity_loop(
+        generate=generate,
+        prompt=prompt,
+        check=_check,
+        max_retries=max_retries,
+        on_log=_log,
+    )
+    if res.checked:
+        note = f"\n[FIDELITY] {res.summary()} attempts={len(history)}"
+        try:
+            gen_img.prompt = (gen_img.prompt or "") + note
+            gen_img.save(update_fields=["prompt"])
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
 def _remember_open_relay_task(open_tasks: dict, index: int, exc: BaseException) -> None:
     task_id = getattr(exc, "task_id", "") or ""
     image_url = getattr(exc, "image_url", "") or ""
@@ -364,37 +443,67 @@ def _run_one_shot(
 
     from generation.services.job_references import reference_image_payloads_for_shot
 
-    ref_att = _resolve_reference_attachment(job, shot, plan, image_model)
-    if shot_uses_reference(shot, plan):
-        ref_payloads = reference_image_payloads_for_shot(job, shot)
-    else:
-        ref_payloads = []
-    use_multi = len(ref_payloads) > 0
-    if index == 4 and (plan.get("plan_template") or "") == "tk_mx_ecommerce_9":
-        from generation.services.listing_frame4_contract import apply_frame4_comparison_contract
-
-        plan = apply_frame4_comparison_contract(plan)
-        for s in plan.get("shots") or []:
-            if int(s.get("index") or 0) == 4:
-                shot = s
-                break
-    prompt = build_shot_generation_prompt(
-        shot, plan, attach_reference=bool(use_multi or ref_att)
-    )
-    gen_img.prompt = prompt
-    gen_img.save(update_fields=["prompt"])
-
     try:
-        content_file = _generate_shot_with_optional_violation_retry(
-            prompt=prompt,
+        ref_att = _resolve_reference_attachment(job, shot, plan, image_model)
+        if shot_uses_reference(shot, plan):
+            ref_payloads = reference_image_payloads_for_shot(job, shot)
+        else:
+            ref_payloads = []
+        use_multi = len(ref_payloads) > 0
+        if index == 4 and (plan.get("plan_template") or "") == "tk_mx_ecommerce_9":
+            from generation.services.listing_frame4_contract import apply_frame4_comparison_contract
+
+            plan = apply_frame4_comparison_contract(plan)
+            for s in plan.get("shots") or []:
+                if int(s.get("index") or 0) == 4:
+                    shot = s
+                    break
+        prompt = build_shot_generation_prompt(
+            shot, plan, attach_reference=bool(use_multi or ref_att)
+        )
+        gen_img.prompt = prompt
+        gen_img.save(update_fields=["prompt"])
+
+        from generation.services.prompt_reviewer import review_shot_prompt, should_block_generation
+
+        _review = review_shot_prompt(prompt, shot, plan)
+        # 软告警：非硬拦原因只写入备注，照常请求中转站
+        if _review.get("reasons") and not should_block_generation(_review):
+            note = ",".join(_review.get("reasons") or [])[:200]
+            if note:
+                gen_img.error_message = f"prompt_review_warn:{note}"[:500]
+                gen_img.save(update_fields=["error_message"])
+        # 审查仅告警，不再硬拦——硬拦曾导致整套不发中转站且界面一直「生成中」
+        if should_block_generation(_review) or _review.get("reasons"):
+            note = ",".join(
+                _review.get("block_reasons") or _review.get("reasons") or []
+            )[:200]
+            if note:
+                gen_img.error_message = f"prompt_review_warn:{note}"[:500]
+                gen_img.save(update_fields=["error_message"])
+
+        def _gen(p: str):
+            return _generate_shot_with_optional_violation_retry(
+                prompt=p,
+                shot=shot,
+                plan=plan,
+                index=index,
+                job=job,
+                reference_attachment=ref_att if not use_multi else None,
+                reference_images=ref_payloads if use_multi else None,
+                aspect_ratio=aspect_ratio,
+                image_model=image_model,
+            )
+
+        content_file = _generate_with_fidelity_guard(
+            job=job,
             shot=shot,
             plan=plan,
             index=index,
-            job=job,
-            reference_attachment=ref_att if not use_multi else None,
-            reference_images=ref_payloads if use_multi else None,
-            aspect_ratio=aspect_ratio,
-            image_model=image_model,
+            prompt=prompt,
+            gen_img=gen_img,
+            generate=_gen,
+            has_reference=bool(use_multi or ref_att),
         )
         from Intelligent_agent.media_store import save_image_field
 
@@ -484,18 +593,33 @@ def run_generation_job(self, job_id: int):
     from generation.services.listing_bundle import is_listing_ecommerce_plan
     from generation.services.listing_run_prepare import prepare_listing_plan_for_generation
 
-    if is_listing_ecommerce_plan(plan):
-        plan = prepare_listing_plan_for_generation(plan, job=job)
-    image_model = plan.get("image_model") or None
-    has_ref = bool(job.reference_attachment_id) or bool(job.reference_attachment_ids)
-    if plan.get("shots"):
-        plan = tune_plan_for_image_model(plan, image_model, has_reference=has_ref)
+    try:
         if is_listing_ecommerce_plan(plan):
-            from generation.services.product_usage_semantics import finalize_frame4_product_truth
+            plan = prepare_listing_plan_for_generation(plan, job=job)
+        image_model = plan.get("image_model") or None
+        has_ref = bool(job.reference_attachment_id) or bool(job.reference_attachment_ids)
+        if plan.get("shots"):
+            plan = tune_plan_for_image_model(plan, image_model, has_reference=has_ref)
+            if is_listing_ecommerce_plan(plan):
+                from generation.services.product_usage_semantics import finalize_frame4_product_truth
 
-            plan = finalize_frame4_product_truth(plan)
-        job.plan_json = plan
-        job.save(update_fields=["plan_json"])
+                plan = finalize_frame4_product_truth(plan)
+            job.plan_json = plan
+            job.save(update_fields=["plan_json"])
+    except Exception as exc:
+        import logging
+
+        logging.getLogger(__name__).exception(
+            "prepare_listing_plan failed job=%s", job_id
+        )
+        job.status = GenerationJob.Status.FAILED
+        job.error_message = f"生图前策划刷新失败: {exc}"[:500]
+        job.finished_at = timezone.now()
+        job.save(update_fields=["status", "error_message", "finished_at"])
+        _update_assistant_message(job)
+        dispatch_next_for_user(job.user_id)
+        return
+    image_model = plan.get("image_model") or None
 
     shots = normalize_shot_list(
         plan.get("shots") or [],

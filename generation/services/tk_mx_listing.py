@@ -19,15 +19,15 @@ AMAZON_LISTING_IMAGE_DOCTRINE_ZH = (
 
 AMAZON_ARTICLE_MATRIX_HINT_ZH = (
     "职能映射：①white_bg=Amazon 主图合规白底；②hero_hook=核心卖点价值主图；"
-    "③usp_secondary=固定规格尺寸；④轮换(使用前→使用后纯视觉禁对比字|真实场景代入)；"
+    "③usp_secondary=固定规格尺寸；④轮换(价值证明/真实使用|使用前→使用后纯视觉禁对比字|场景代入)；"
     "⑤pain_empathy=细节特写/成分整图轮换；⑥ease_objection=功能效果演示；⑦value_stack=盒内清单配件。"
 )
 
 ARTICLE_MATRIX_HINT_ZH = (
-    "职能映射（每镜单一焦点）：①hero_hook=场景分层主图(非白底)；②white_bg=合规白底；③pain_empathy=轮换(卖点解决|细节特写|成分无瓶)；"
-    "④usp_primary=使用前→使用后痛点对比(纯视觉·禁对比文字)；⑤usp_secondary=批次轮换(品类对比|规格|套装|步骤|核心功能|成分整图无产品)；"
-    "⑦ease_objection=人群场景种草(真人使用中·TikTok真实感)；⑧value_stack=规格或套装(value_bundle/specs_features)；"
-    "⑨lifestyle_payoff=强转化收尾(日常/送礼/家庭/值得购买/卖点总结/愿景生活·轮换；营造购买氛围，非纯产品复刻)。"
+    "全类目V2购买路径（每镜唯一职责）：①引流主图(五路；白底营销≠图2)；②纯白真实识别；"
+    "③第一核心卖点；④价值证明(默认真实使用，禁强制虚假对比)；"
+    "⑤类目可信度(有依据才成分；箱包/服装/工具走专属)；⑥利益体验；"
+    "⑦人群/场景/手部(不强制全身模特)；⑧消除顾虑；⑨转化收尾｜禁止虚构与职能撞车。"
 )
 
 USP_PRIMARY_PAIN_VISUAL = (
@@ -57,7 +57,10 @@ HERO_VISUAL_IMPACT_EN = (
     "HERO SCROLL-STOPPER — Index 1 must WIN the TikTok feed thumbnail at ~120px: "
     "high contrast, strong color accent, cinematic depth, directional key + rim light, dynamic asymmetry — "
     "NOT centered flat packshot, NOT dull catalog. "
-    "Product occupies 55–70% of frame with bold 35–50° hero angle showing depth, material, and structure. "
+    "Product occupies 55–70% of frame. "
+    "Camera angle MUST serve this SKU's clearest structural read "
+    "(depth, material, and key functional parts) — do NOT force a fixed 35–50° hero angle on every category; "
+    "never invent unseen sides. "
     "Copy panel is secondary (~20–25%), never larger than the product hit."
 )
 
@@ -68,9 +71,11 @@ HERO_LAYERED_MX_COMPOSITION = (
     "must pop on mobile without swallowing the SKU. "
     "(2) FOREGROUND PRODUCT — dominant hero SKU with commercial clarity, soft grounding shadow; "
     "background color grade MUST match the locked listing palette/temperature used on frames 3–9. "
-    "(3) INFO PANEL — a compact Spanish block (~20–25%): bold headline, a two-line introduction, "
-    "and three short proof lines about the same benefit. Type stays readable on a phone but secondary to the visual. "
-    "If human present: hands/partial only; face must NOT overpower product. "
+    "(3) INFO PANEL — compact on-image copy (~20–25%): ONE bold headline (3–7 words), "
+    "ONE short supporting line, and 2–3 short proof tags about the SAME verified benefit "
+    "(from the selling-point assignment — do not invent a new claim from packaging). "
+    "Type stays readable on a phone but secondary to the visual. "
+    "DEFAULT: NO human model on index 1 — product-dominant hero only. "
     "No collage, no nine-grid, no Chinese text, no exaggerated medical claims."
 )
 
@@ -462,6 +467,29 @@ def format_step1_preview_markdown(plan: dict) -> str:
     if brief:
         lines.append(brief)
         lines.append("")
+    bg_cfg = plan.get("background_color")
+    if isinstance(bg_cfg, dict) and bg_cfg.get("hex"):
+        src = {"reference": f"取自参考图{bg_cfg.get('ref_index')}的背景", "hex": "指定 HEX", "named": "指定颜色"}.get(
+            bg_cfg.get("mode"), "指定"
+        )
+        lines.append(f"**背景色（{src}）**：{bg_cfg.get('name_en') or ''} {bg_cfg['hex']} —— 除白底图外所有图统一使用。")
+        lines.append("")
+    cast_prev = (plan.get("model_cast_preview_zh") or "").strip()
+    if cast_prev:
+        lines.append(cast_prev)
+        lines.append("")
+    usage_prev = (plan.get("usage_product_integrity_preview_zh") or "").strip()
+    if usage_prev:
+        lines.append(usage_prev)
+        lines.append("")
+    fw_prev = (plan.get("footwear_structure_preview_zh") or "").strip()
+    if fw_prev:
+        lines.append(fw_prev)
+        lines.append("")
+    sp_prev = (plan.get("selling_point_preview_zh") or "").strip()
+    if sp_prev:
+        lines.append(sp_prev)
+        lines.append("")
     hero_prev = (plan.get("hero_impact_preview_zh") or "").strip()
     if hero_prev:
         lines.append(f"【首图视觉冲击】\n- {hero_prev}")
@@ -487,11 +515,27 @@ def format_step1_preview_markdown(plan: dict) -> str:
     if plan.get("article_matrix_hint"):
         lines.append(plan["article_matrix_hint"])
         lines.append("")
+    matrix = plan.get("listing_info_matrix") if isinstance(plan.get("listing_info_matrix"), dict) else {}
+    if matrix.get("frames"):
+        lines.append("**信息矩阵（每镜唯一主题）**")
+        for fr in matrix["frames"]:
+            if not isinstance(fr, dict):
+                continue
+            lines.append(
+                f"- 图{fr.get('index')}：{fr.get('info_theme_zh') or fr.get('info_theme_id')}"
+                f"（人物={fr.get('human_budget')}，姿态={fr.get('product_pose_theme')}）"
+            )
+        lines.append("")
 
     for shot in sorted(plan.get("shots") or [], key=lambda s: int(s.get("index") or 0)):
         idx = shot.get("index")
         role = shot.get("role", "")
         lines.append(f"### 第 {idx} 张 · {role}")
+        if shot.get("info_theme_zh") or shot.get("info_theme_id"):
+            lines.append(
+                f"- 信息主题：{shot.get('info_theme_zh') or shot.get('info_theme_id')}"
+                f"（证明方式：{shot.get('proof_method') or '—'}）"
+            )
         if shot.get("function_focus_zh"):
             lines.append(f"- 功能焦点：{shot['function_focus_zh']}")
         if shot.get("creative_visual_task_zh"):

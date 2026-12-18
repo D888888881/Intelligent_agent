@@ -75,7 +75,29 @@ def apply_action_planning(plan: dict, *, job=None) -> dict:
             idx = int(shot.get("index") or (i + 1))
         except (TypeError, ValueError):
             idx = i + 1
+        from generation.services.fashion_accessories import (
+            apply_material_composition_shot_flags,
+            shot_is_material_composition_frame,
+        )
         from generation.services.ingredient_frame_policy import shot_is_ingredient_composition_frame
+
+        if shot_is_material_composition_frame(shot):
+            used.add("G04")
+            meta = action_by_id("G04") or {}
+            shot["primary_action_id"] = "G04"
+            shot["action_master_zh"] = display_label_zh("G04", beauty=beauty)
+            shot["action_tier"] = meta.get("tier") or "safe"
+            apply_material_composition_shot_flags(shot, plan)
+            roster.append(
+                {
+                    "index": idx,
+                    "role": (shot.get("role") or ""),
+                    "action_id": "G04",
+                    "label_zh": shot["action_master_zh"],
+                    "tier": shot["action_tier"],
+                }
+            )
+            continue
 
         if shot_is_ingredient_composition_frame(shot):
             used.add("B07")

@@ -599,6 +599,13 @@ def _normalize_category_bucket(category: str) -> str:
         return ""
     if _BEAUTY_KW.search(c):
         return "beauty_skincare"
+    from generation.services.fashion_accessories import (
+        FASHION_CATEGORY_BUCKET,
+        text_matches_fashion_accessories,
+    )
+
+    if text_matches_fashion_accessories(c):
+        return FASHION_CATEGORY_BUCKET
     return c[:48]
 
 

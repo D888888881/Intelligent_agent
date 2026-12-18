@@ -6,15 +6,15 @@ from generation.services.listing_bundle import is_listing_ecommerce_plan, listin
 from generation.services.product_listing_narrative import product_summary_for_story
 
 FRAME_STORY_ROLE: dict[str, str] = {
-    "hero_hook": "Scroll-stopper: dramatize #1 purchase motivation and strongest USP at thumbnail scale.",
-    "white_bg_catalog": "Compliance product truth — no story overlay.",
-    "pain_empathy": "Visualize the pain relieved OR credible product detail proving quality.",
-    "usp_primary": "Before→after transformation: make the core pain→outcome contrast obvious without comparison captions.",
-    "usp_secondary": "Secondary proof: specs, compare, steps, kit, or functions — support objections.",
-    "trust_quality": "Usage benefit: show what the user gains after using the product (felt payoff, not before/after split).",
-    "ease_objection": "Social proof: target buyer like me is using it now — product in active use.",
-    "value_stack": "Value: show kit contents, quantity, gift-worth — what I get for money.",
-    "lifestyle_payoff": "Conversion close: after-use mood, routine essential, or gift — purchase confidence.",
+    "hero_hook": "Click attraction: one verified reason to tap — route-aware hero (impact/white-marketing/scene/function/qty).",
+    "white_bg_catalog": "Product-truth catalog — no story overlay.",
+    "pain_empathy": "ONE core purchase reason only — not quality macro and not usage demo.",
+    "usp_primary": "Value proof: correct use/wear/capacity/install by default; before→after only when allowed; no comparison captions.",
+    "usp_secondary": "Credibility/quality proof (structure/material/craft/ingredient) — NOT pack-size decision.",
+    "trust_quality": "Felt benefit after use — not a second how-to demo.",
+    "ease_objection": "Audience immersion: target buyer lifestyle, UGC feel.",
+    "value_stack": "Clear top purchase objection with verified size/net/qty/fit/kit facts only.",
+    "lifestyle_payoff": "Conversion close: gift/daily/kit/multi-scene — do not restatement frame-3 claim only.",
 }
 
 
@@ -42,7 +42,11 @@ def apply_listing_conversion_story(plan: dict) -> dict:
     pains = _text_list(analysis.get("pain_points") or strategy.get("pain_points"))
     usps = _text_list(analysis.get("key_selling_points") or strategy.get("core_usps"))
     motivations = _text_list(analysis.get("purchase_motivations") or strategy.get("purchase_motivations"))
-    objections = _text_list(analysis.get("objections") or strategy.get("objections"))
+    objections = _text_list(
+        analysis.get("purchase_objections")
+        or analysis.get("objections")
+        or strategy.get("objections")
+    )
     buyer = (strategy.get("target_buyer_zh") or analysis.get("target_buyer_zh") or "").strip()
     summary = product_summary_for_story(analysis, plan.get("user_prompt") or "", strategy)
 
@@ -84,12 +88,20 @@ def apply_listing_conversion_story(plan: dict) -> dict:
             continue
 
         if role == "usp_primary":
+            vid = (shot.get("frame4_variant") or plan.get("frame4_variant_id") or "").strip()
             anchor = (analysis.get("product_efficacy_anchor_en") or "")[:700]
             auth4 = (analysis.get("frame4_authoritative_en") or "")[:900]
-            shot["conversion_visual_lock_en"] = (
-                "FRAME 4 CONVERSION — Visual before→after only (same product efficacy as hero Spanish copy). "
-                f"{anchor} {auth4}".strip()
-            )[:2200]
+            if vid == "before_after_visual":
+                shot["conversion_visual_lock_en"] = (
+                    "FRAME 4 CONVERSION — Visual before→after only (verified transform). "
+                    f"{anchor} {auth4}".strip()
+                )[:2200]
+            else:
+                proof = (analysis.get("visual_proof_method") or "correct real-world use")[:200]
+                shot["conversion_visual_lock_en"] = (
+                    "FRAME 4 CONVERSION — Value proof via real use/wear/capacity/install "
+                    f"({proof}); default NOT before/after. {anchor}".strip()
+                )[:2200]
             continue
 
         story = FRAME_STORY_ROLE.get(role, "Support conversion with distinct visual story beat.")

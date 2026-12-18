@@ -337,6 +337,35 @@ class AdminModelConfigView(APIView):
                 return Response({"detail": f"生图模型不存在或未启用：{image}"}, status=status.HTTP_400_BAD_REQUEST)
             cfg.default_image_model = image
             fields.append("default_image_model")
+
+        fid = data.get("fidelity")
+        if isinstance(fid, dict):
+            from Intelligent_agent.model_catalog import FIDELITY_LIMITS
+
+            if "enabled" in fid:
+                raw = fid["enabled"]
+                cfg.fidelity_check_enabled = (
+                    raw if isinstance(raw, bool) else str(raw).strip().lower() in ("1", "true", "yes", "on")
+                )
+                fields.append("fidelity_check_enabled")
+            for key, attr in (
+                ("threshold", "fidelity_threshold"),
+                ("max_retries", "fidelity_max_retries"),
+                ("scene_ref_images", "scene_ref_images"),
+            ):
+                if key not in fid:
+                    continue
+                lo, hi = FIDELITY_LIMITS[key]
+                try:
+                    num = int(fid[key])
+                except (TypeError, ValueError):
+                    return Response({"detail": f"{key} 必须是整数"}, status=status.HTTP_400_BAD_REQUEST)
+                if not lo <= num <= hi:
+                    return Response(
+                        {"detail": f"{key} 取值范围 {lo}–{hi}"}, status=status.HTTP_400_BAD_REQUEST
+                    )
+                setattr(cfg, attr, num)
+                fields.append(attr)
         if fields:
             cfg.save(update_fields=fields + ["updated_at"])
         return Response(admin_model_config_payload())

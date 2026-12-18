@@ -464,6 +464,15 @@ def apply_camera_diversity(plan: dict, *, merge: bool = False) -> dict:
         if not spec:
             continue
 
+        if shot.get("marketing_task_camera_locked"):
+            # 营销任务单已按卖点指定机位/摆放：不再用轮换预设覆盖，仅保留反重复负面词
+            extra = (shot.get("negative_extra") or "").strip()
+            if ANGLE_NEGATIVE not in extra:
+                extra = f"{extra}, {ANGLE_NEGATIVE}".strip(", ")
+            shot["negative_extra"] = extra
+            roster[idx] = (shot.get("marketing_task") or {}).get("point_name_zh") or spec["short"]
+            continue
+
         creative_has_orient = idx in _CREATIVE_INDICES and (shot.get("orientation_lock") or "").strip()
         if merge or force_listing_angles:
             shot["orientation_lock"] = spec["orientation"]
@@ -535,4 +544,7 @@ def apply_camera_diversity(plan: dict, *, merge: bool = False) -> dict:
             "Obey this frame's orientation_lock exactly; reference image is SKU-only, not pose."
         )
     plan["shots"] = shots
+    from generation.services.fashion_accessories import apply_fashion_accessories_diversity
+
+    plan = apply_fashion_accessories_diversity(plan)
     return plan

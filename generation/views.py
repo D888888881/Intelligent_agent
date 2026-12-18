@@ -1,5 +1,6 @@
 import io
 import json
+import logging
 import zipfile
 
 from django.conf import settings
@@ -23,6 +24,8 @@ from generation.services.prepare import start_prepare_and_run_async
 from Intelligent_agent.media_urls import resolve_media_file_url
 from Intelligent_agent.model_catalog import resolve_image_model, resolve_vision_model
 from uploads.models import Attachment
+
+logger = logging.getLogger(__name__)
 
 
 class GenerationCreateView(APIView):
@@ -95,6 +98,15 @@ class GenerationCreateView(APIView):
         background_mode = (request.data.get("background_mode") or "random").strip().lower()
         if background_mode not in ("random", "solid_virtual", "real_environment"):
             background_mode = "random"
+        frame4_mode = (request.data.get("frame4_mode") or "auto").strip().lower()
+        if frame4_mode not in ("auto", "before_after", "value_demo"):
+            # 兼容别名
+            if frame4_mode in ("before_after_visual", "ba", "contrast"):
+                frame4_mode = "before_after"
+            elif frame4_mode in ("value_demonstration", "real_use", "use"):
+                frame4_mode = "value_demo"
+            else:
+                frame4_mode = "auto"
         # 默认直接生图；仅当 plan_preview_only=true（前端勾选「策划预览模式」）时先策划再确认
         plan_preview_only = bool(request.data.get("plan_preview_only"))
         reuse_creative = (request.data.get("reuse_creative_concept_id") or "").strip()
@@ -115,6 +127,8 @@ class GenerationCreateView(APIView):
                 "reference_attachment_ids": ref_ids,
                 "cast_skin_preset": cast_skin,
                 "background_mode": background_mode,
+                "frame4_mode": frame4_mode,
+                "background_color_input": (str(request.data.get("background_color") or "")).strip()[:60],
                 "plan_template": plan_template,
                 "marketplace_id": marketplace_id,
                 "aspect_ratio": aspect_ratio,
@@ -196,7 +210,8 @@ class GenerationDownloadAllView(GenerationDownloadRenderersMixin, APIView):
     """将套图成片打包为 ZIP（同源下载，避免 COS 跨域导致 download 无效）。"""
 
     def finalize_response(self, request, response, *args, **kwargs):
-        if isinstance(response, HttpResponse):
+        # 仅放行 Django 原生 HttpResponse（ZIP）；DRF Response 也是 HttpResponse 子类，必须走渲染
+        if isinstance(response, HttpResponse) and not isinstance(response, Response):
             return response
         return super().finalize_response(request, response, *args, **kwargs)
 
@@ -215,6 +230,7 @@ class GenerationDownloadAllView(GenerationDownloadRenderersMixin, APIView):
 
         buf = io.BytesIO()
         added = 0
+        errors = 0
         with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for img in images:
                 ext = ".png"
@@ -223,13 +239,34 @@ class GenerationDownloadAllView(GenerationDownloadRenderersMixin, APIView):
                 arcname = f"job{job_id}_slot{img.index}{ext}"
                 try:
                     with img.file.open("rb") as fh:
-                        zf.writestr(arcname, fh.read())
-                        added += 1
-                except OSError:
+                        data = fh.read()
+                    if not data:
+                        errors += 1
+                        logger.warning(
+                            "download-all empty file job=%s index=%s name=%s",
+                            job_id,
+                            img.index,
+                            getattr(img.file, "name", ""),
+                        )
+                        continue
+                    zf.writestr(arcname, data)
+                    added += 1
+                except Exception as exc:
+                    # COS / 本地读失败都可能抛非 OSError；跳过单张，避免整包 500 或 worker 挂死
+                    errors += 1
+                    logger.warning(
+                        "download-all skip job=%s index=%s: %s",
+                        job_id,
+                        img.index,
+                        exc,
+                    )
                     continue
         if added <= 0:
+            detail = "读取图片文件失败，请稍后重试"
+            if errors:
+                detail = "读取图片文件失败（对象存储或本地文件不可用），请稍后重试"
             return Response(
-                {"detail": "读取图片文件失败，请稍后重试"},
+                {"detail": detail},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
@@ -239,6 +276,7 @@ class GenerationDownloadAllView(GenerationDownloadRenderersMixin, APIView):
             f'attachment; filename="generation_{job_id}_{added}images.zip"'
         )
         response["Content-Length"] = str(len(payload))
+        response["Cache-Control"] = "no-store"
         return response
 
 
@@ -384,7 +422,13 @@ class GenerationConfirmRunView(APIView):
         from generation.services.listing_run_prepare import prepare_listing_plan_for_generation
 
         if is_listing_ecommerce_plan(plan):
-            plan = prepare_listing_plan_for_generation(plan, job=job)
+            try:
+                plan = prepare_listing_plan_for_generation(plan, job=job)
+            except Exception as exc:
+                return Response(
+                    {"detail": f"生图前策划刷新失败: {exc}"},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
         job.plan_json = plan
         job.save(update_fields=["plan_json"])
         from generation.services.dispatch import enqueue_or_run
@@ -540,11 +584,13 @@ class SlotRefineCreateView(APIView):
 
         image_model = resolve_image_model(request.data.get("image_model"))
 
+        from generation.services.prompt_compiler import compile_prompt_for_api
+
         candidate = SlotRefineCandidate.objects.create(
             job=job,
             slot_index=slot_index,
             user=request.user,
-            prompt=prompt[:4000],
+            prompt=compile_prompt_for_api(prompt or "", max_chars=4000)[0],
             image_model=image_model,
             reference_mode=ref_mode,
             reference_attachment=ref_attachment,

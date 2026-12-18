@@ -40,6 +40,11 @@ class ModelSystemConfig(models.Model):
     default_image_model = models.CharField(max_length=128, blank=True, default="")
     # {"chat": ["id"], "vision": [], "image": []}
     disabled_builtins = models.JSONField(default=dict, blank=True)
+    # 产品一致性质检（默认关闭，超管在「模型配置」里调节）
+    fidelity_check_enabled = models.BooleanField(default=False)
+    fidelity_threshold = models.PositiveSmallIntegerField(default=80)  # 通过分数线 0-100
+    fidelity_max_retries = models.PositiveSmallIntegerField(default=2)  # 不合格最多重试次数
+    scene_ref_images = models.PositiveSmallIntegerField(default=3)  # 场景/使用镜最多附几张参考图
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

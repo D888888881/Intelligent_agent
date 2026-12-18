@@ -131,6 +131,24 @@ def prepare_and_run_job(
 
         existing_plan = job.plan_json or {}
 
+        # 用户背景色：解析（颜色词/HEX/图N的背景色）；指向上传图时取色，并把该图从产品参考图中剔除
+        from generation.services.background_color import resolve_job_background
+
+        bg_directive, attachments = resolve_job_background(job, attachments, existing_plan)
+        if bg_directive and existing_plan.get("background_color") != bg_directive:
+            existing_plan = dict(existing_plan)
+            existing_plan["background_color"] = bg_directive
+            job.plan_json = existing_plan
+            save_bg_fields = ["plan_json"]
+            keep_ids = [a.id for a in attachments]
+            if keep_ids and keep_ids != list(job.reference_attachment_ids or []):
+                job.reference_attachment_ids = keep_ids
+                save_bg_fields.append("reference_attachment_ids")
+                if job.reference_attachment_id not in keep_ids:
+                    job.reference_attachment = attachments[0]
+                    save_bg_fields.append("reference_attachment")
+            job.save(update_fields=save_bg_fields)
+
         image_count = job.image_count
 
         effective_template = _resolve_effective_template(plan_template, existing_plan)

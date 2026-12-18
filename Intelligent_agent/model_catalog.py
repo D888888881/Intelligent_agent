@@ -172,6 +172,35 @@ def resolve_vision_model(model_id: str | None) -> str:
     return system_default_vision_model()
 
 
+FIDELITY_DEFAULTS = {
+    "enabled": False,
+    "threshold": 80,
+    "max_retries": 2,
+    "scene_ref_images": 3,
+}
+FIDELITY_LIMITS = {
+    "threshold": (50, 100),
+    "max_retries": (0, 3),
+    "scene_ref_images": (1, 4),
+}
+
+
+def fidelity_config() -> dict:
+    """产品一致性质检配置：以超管后台为准（默认关闭），读库失败时回落到默认值。"""
+    cfg = _system_config()
+    if not cfg:
+        return dict(FIDELITY_DEFAULTS)
+    out = {
+        "enabled": bool(cfg.fidelity_check_enabled),
+        "threshold": int(cfg.fidelity_threshold),
+        "max_retries": int(cfg.fidelity_max_retries),
+        "scene_ref_images": int(cfg.scene_ref_images),
+    }
+    for key, (lo, hi) in FIDELITY_LIMITS.items():
+        out[key] = max(lo, min(hi, out[key]))
+    return out
+
+
 def admin_model_config_payload() -> dict:
     """超管配置页数据：内置+手动、默认值、停用状态。"""
     from accounts.models import ModelCatalogItem
@@ -235,6 +264,7 @@ def admin_model_config_payload() -> dict:
             "env_vision_model": settings.OPENAI_VISION_MODEL,
             "env_image_model": settings.GRSAI_IMAGE_MODEL,
         },
+        "fidelity": {**fidelity_config(), "limits": FIDELITY_LIMITS},
         "chat_models": _mark_default(_rows("chat"), chat_default),
         "vision_models": _mark_default(_rows("vision"), vision_default),
         "image_models": _mark_default(_rows("image"), image_default),

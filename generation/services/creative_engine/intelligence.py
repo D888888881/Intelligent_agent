@@ -67,8 +67,8 @@ def _frame_method(idx: int, role: str, main: str, plugin_id: str, profile: dict)
     if idx == 2 or role == "white_bg_catalog":
         return "structure"
     if idx == 4 or role == "usp_primary":
-        # 图四固定做使用前后结果，手法归痛点/结果视觉化
-        return "pain_viz"
+        # 图四：before/after → pain_viz；价值证明 → function_viz / action
+        return "pain_viz"  # 具体 variant 由 frame4_flex 决定；创意任务仍标痛点/结果轨
     if idx in (6, 7) or role == "ease_objection":
         return "action" if main == "action" else "function_viz"
     return {
