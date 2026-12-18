@@ -1457,8 +1457,21 @@ async function saveFunctionProfileEdits(jobId, editor) {
   }
 }
 
+function isGenerationConfirming(jobId) {
+  return (
+    state.confirmingGenJobId != null && Number(state.confirmingGenJobId) === Number(jobId)
+  );
+}
+
 function attachPlanConfirmActions(body, jobId, job) {
   if (!body || !jobId) return;
+  // 已点「开始生图」后禁止再挂载，避免 SSE/刷新把可点按钮加回来导致重复生图
+  if (isGenerationConfirming(jobId)) {
+    removePlanConfirmActions(body);
+    const editor = body.querySelector(".gen-profile-editor");
+    if (editor) editor.remove();
+    return;
+  }
   if (job && !jobAwaitingPlanConfirm(job)) {
     removePlanConfirmActions(body);
     const editor = body.querySelector(".gen-profile-editor");
@@ -1476,13 +1489,17 @@ function attachPlanConfirmActions(body, jobId, job) {
   runBtn.className = "gen-plan-btn gen-plan-btn-primary";
   runBtn.textContent = "开始生图";
   runBtn.onclick = () => {
+    if (isGenerationConfirming(jobId)) return;
     runBtn.disabled = true;
     actions.querySelectorAll(".gen-plan-btn").forEach((btn) => {
       btn.disabled = true;
     });
     confirmGenerationPlan(jobId).catch((e) => {
       alert(e.message);
-      actions.querySelectorAll(".gen-plan-btn").forEach((btn) => {
+      if (isGenerationConfirming(jobId)) return;
+      const host = primaryGenerationJobBody(jobId) || body;
+      const fresh = host?.querySelector(".gen-plan-actions");
+      (fresh || actions).querySelectorAll(".gen-plan-btn").forEach((btn) => {
         btn.disabled = false;
       });
     });
@@ -1914,6 +1931,20 @@ function updateJobInChat(job, opts = {}) {
   const frozen = isJobDomUpdateFrozen(job.id);
   const terminal = ["succeeded", "failed", "cancelled"].includes(job.status);
   if (jobAwaitingPlanConfirm(job) && state.planPreviewNotified[job.id]) {
+  if (isGenerationConfirming(job.id)) {
+    removePlanConfirmActions(body);
+    const editor = body.querySelector(".gen-profile-editor");
+    if (editor) editor.remove();
+    const statusElConfirming = body.querySelector(".gen-status-line");
+    if (statusElConfirming && !jobAwaitingPlanConfirm(job)) {
+      statusElConfirming.textContent = formatJobProgress(job);
+      statusElConfirming.classList.toggle(
+        "shimmer",
+        !["succeeded", "failed", "cancelled"].includes(effectiveJobStatus(job))
+      );
+    }
+    if (jobAwaitingPlanConfirm(job)) return;
+  }
     return;
   }
   const turn = body.closest(".turn");
@@ -4320,9 +4351,16 @@ function applyTemplateFromText(text) {
 }
 
 async function confirmGenerationPlan(jobId) {
+  // 幂等：确认中禁止再次提交，避免同时排队多套图
+  if (isGenerationConfirming(jobId)) return;
+  const cached = ChatCache.getJob(jobId);
+  if (cached && !jobAwaitingPlanConfirm(cached) && isJobRunning(cached)) return;
+
+  state.confirmingGenJobId = jobId;
   const body = primaryGenerationJobBody(jobId) || document.querySelector(`[data-generation-job="${jobId}"]`);
   removePlanConfirmActions(body);
   document.querySelectorAll(`[data-generation-job="${jobId}"] .gen-plan-actions`).forEach((el) => el.remove());
+  body?.querySelector(".gen-profile-editor")?.remove();
   delete state.planPreviewNotified[jobId];
   delete state.planConfirmAnchored[jobId];
   state.genFollowScrollJobId = jobId;
@@ -4346,6 +4384,19 @@ async function confirmGenerationPlan(jobId) {
     enforceThreadScrollLock();
     watchGeneration(jobId, state.currentId);
     ChatCache.setJob(jobId, job || ChatCache.getJob(jobId));
+  } catch (e) {
+    delete state.confirmingGenJobId;
+    const latest = ChatCache.getJob(jobId);
+    const host = primaryGenerationJobBody(jobId) || body;
+    if (host && latest && jobAwaitingPlanConfirm(latest)) {
+      attachPlanConfirmActions(host, jobId, latest);
+      const restoreText = host.querySelector(".msg-text");
+      const summary = (latest.plan_json?.planning_summary || "").trim();
+      if (restoreText && summary) {
+        setMessageContent(restoreText, summary + planConfirmHintText(), "assistant");
+      }
+    }
+    throw e;
   } finally {
     enforceThreadScrollLock();
     requestAnimationFrame(enforceThreadScrollLock);
